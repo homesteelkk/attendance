@@ -425,6 +425,7 @@
         <div class="top-controls">
           <input type="month" id="monthPicker" class="input month-input" min="2026-12" />
           <span id="periodPill" class="pill pill-green">เปิดงวดอยู่</span>
+          <button id="cutoffBtn" class="btn btn-ghost" onclick="openCutoffModal()" title="ตั้งวันตัดรอบงวดเดือนนี้">✂️ ตัดรอบ: <span id="cutoffLabel">-</span></button>
           <button class="btn btn-ghost" onclick="recomputeMonth()">🔄 คำนวณใหม่</button>
         </div>
       </div>
@@ -1147,6 +1148,7 @@
       adminDeleteAccountingMonths: 'กำลังลบยอดสรุปบัญชี...',
       adminImportLegacyAccounting: 'กำลังนำเข้ายอดสรุปบัญชีจาก Sheet เดิม...',
       adminSetPeriodStatus: 'กำลังอัปเดตสถานะงวดเงินเดือน...',
+      adminUpdatePeriodCutoff: 'กำลังบันทึกวันตัดรอบและคำนวณงวดใหม่...',
       adminSaveSettings: 'กำลังบันทึกการตั้งค่าระบบ...'
     };
     let busyCount = 0;
@@ -1307,13 +1309,54 @@
       if (SECRET) loadInit(true);
     });
 
+    async function openCutoffModal() {
+      if (STATE.locked) { toast('งวดนี้ถูกล็อกแล้ว กรุณาปลดล็อกงวดก่อนเปลี่ยนวันตัดรอบครับ', 'error'); return; }
+      const ym = $('monthPicker').value;
+      const p = STATE.period || {};
+      const [y, m] = ym.split('-').map(Number);
+      const lastCalDay = `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+      const startStr = p.start_date || `${ym}-01`;
+      const endStr = p.end_date || lastCalDay;
+      const root = $('modalRoot');
+      root.innerHTML = `<div class="modal-bg"><div class="modal" style="max-width:460px;">
+        <h3>✂️ ตั้งวันตัดรอบงวด • ${esc(ymLabel(ym))}</h3>
+        <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">
+          ช่วงเริ่มต้นงวดนี้: <b>${esc(fmtDashDate(startStr))}</b><br>
+          หากตั้งวันตัดรอบก่อนวันสิ้นเดือน (เช่น 27 ธ.ค.) วันที่ที่เหลือจะยกยอดไปรวมในงวดเดือนถัดไปโดยอัตโนมัติครับ
+        </p>
+        <div class="field">
+          <label>วันตัดรอบงวดนี้ (สิ้นสุดวันที่)</label>
+          <input id="cutoffDateInput" type="date" class="input" value="${esc(endStr)}" min="${esc(startStr)}" max="${esc(lastCalDay)}" />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="cutoffCancel">ยกเลิก</button>
+          <button class="btn btn-primary" id="cutoffSave">💾 บันทึกวันตัดรอบ</button>
+        </div>
+      </div></div>`;
+      $('cutoffCancel').onclick = () => { root.innerHTML = ''; };
+      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
+      $('cutoffSave').onclick = async () => {
+        const val = $('cutoffDateInput').value;
+        if (!val) { toast('กรุณาเลือกวันตัดรอบครับ', 'error'); return; }
+        root.innerHTML = '';
+        try {
+          await call('adminUpdatePeriodCutoff', ym, val);
+          toast(`ตั้งวันตัดรอบงวด ${ymLabel(ym)} เป็น ${fmtDashDate(val)} เรียบร้อยแล้ว`, 'success');
+          loadInit();
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
     function updatePageHeader() {
       const tab = STATE.currentTab || 'overview';
       const meta = TAB_META[tab];
       if (!meta) return;
       const isGlobal = tab === 'settings';
       $('pageTitle').textContent = meta[0];
-      $('pageSub').textContent = isGlobal ? meta[1] : (meta[1] + ' • ' + ymLabel($('monthPicker').value));
+      const rangeTxt = (!isGlobal && STATE.period && STATE.period.start_date && STATE.period.end_date)
+        ? ` (${fmtDashDate(STATE.period.start_date)} – ${fmtDashDate(STATE.period.end_date)})`
+        : '';
+      $('pageSub').textContent = isGlobal ? meta[1] : (meta[1] + ' • ' + ymLabel($('monthPicker').value) + rangeTxt);
       const ctrl = document.querySelector('.top-controls');
       if (ctrl) ctrl.classList.toggle('hidden', isGlobal);
     }
@@ -1336,6 +1379,10 @@
         const pill = $('periodPill');
         pill.className = 'pill ' + (STATE.locked ? 'pill-red' : 'pill-green');
         pill.textContent = STATE.locked ? 'ล็อกงวดแล้ว' : 'เปิดงวดอยู่';
+        if ($('cutoffLabel') && res.period && res.period.end_date) {
+          $('cutoffLabel').textContent = fmtDashDate(res.period.end_date);
+        }
+        if ($('cutoffBtn')) $('cutoffBtn').disabled = STATE.locked;
         $('lockBtn').classList.toggle('hidden', STATE.locked);
         $('unlockBtn').classList.toggle('hidden', !STATE.locked);
         const autoEl = $('autoAbsentNotifyToggle');
@@ -1412,7 +1459,10 @@
       const isDet = MATRIX_MODE === 'detailed';
       const onlyIssues = !!($('mxOnlyIssues') && $('mxOnlyIssues').checked);
       const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-      const thDays = res.dayHeaders.map(d => `<th class="${d.date === todayIso ? 'mx-today' : ''}" title="${esc(d.holidayName || d.date)}${d.date === todayIso ? ' (วันนี้)' : ''}">${d.day}<br><span style="font-weight:400;opacity:.85;">${d.dow}</span></th>`).join('');
+      const thDays = res.dayHeaders.map(d => {
+        const dayLbl = d.monthShort ? `${d.day}<span style="font-size:9px;display:block;line-height:1;opacity:.85;">${esc(d.monthShort)}</span>` : `${d.day}`;
+        return `<th class="${d.date === todayIso ? 'mx-today' : ''}" title="${esc(d.holidayName || d.date)}${d.date === todayIso ? ' (วันนี้)' : ''}">${dayLbl}<br><span style="font-weight:400;opacity:.85;">${d.dow}</span></th>`;
+      }).join('');
       const hasIssue = r => r.cells.some(c => ['missed', 'absent', 'late'].indexOf(c.type) !== -1 || (c.flags && String(c.flags).trim()) || (c.type !== 'offsite' && c.type !== 'corrected' && c.subTags && c.subTags.some(t => String(t).indexOf('สาย') === 0)));
       let shownCount = 0;
       const body = res.rows.map((r, rIdx) => {

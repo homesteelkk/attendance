@@ -161,14 +161,17 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
     'เวลาต้องทำ', 'โอที ระดับ1', 'โอที ระดับ2', 'โอที ระดับ3', 'มาสาย',
     'ออกก่อนเวลา', 'ขาดงาน', 'พักเที่ยง', 'เวลาเข้างาน', 'เวลาออกงาน'
   ];
+  const period = repoGetPeriodRange(yearMonth);
+  const startDate = period.start_date;
+  const endDate = period.end_date;
   const holidaySet = repoGetHolidaySet();
   const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-    .filter(r => String(r.work_date).indexOf(yearMonth) === 0)
+    .filter(r => isDateInRange(r.work_date, startDate, endDate))
     .sort((a, b) => (Number(a.code || a.employee_id) - Number(b.code || b.employee_id)) ||
       String(a.work_date).localeCompare(String(b.work_date)));
 
   if (!dailyRows.length) {
-    throw new Error('ยังไม่มีข้อมูลรายวันของเดือน ' + yearMonth + ' กรุณากด "คำนวณใหม่" ก่อนส่งข้อมูลครับ');
+    throw new Error('ยังไม่มีข้อมูลรายวันของงวด ' + yearMonth + ' กรุณากด "คำนวณใหม่" ก่อนส่งข้อมูลครับ');
   }
 
   const tcData = [tcHeaders];
@@ -176,19 +179,21 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
 
   // นับจำนวนสแกนดิบต่อ (employee_id|work_date) จาก Attendance_Raw_YYYY เพื่อยังหักค่าลืมสแกน 10 บ./ครั้ง แม้แอดมินจะเติมเวลาให้แล้ว
   const rawCountByEmpDate = {};
-  try {
-    repoReadRawByYear(yearMonth.slice(0, 4)).rows.forEach(rw => {
-      const ts = String(rw.timestamp || '').trim();
-      if (ts.indexOf(yearMonth) !== 0) return;
-      const d = ts.slice(0, 10);
-      const eid = String(rw.employee_id || '').trim();
-      if (!eid || !d) return;
-      const rk = eid + '|' + d;
-      rawCountByEmpDate[rk] = (rawCountByEmpDate[rk] || 0) + 1;
-    });
-  } catch (e) {
-    Logger.log('read raw for missed scan penalty skip: ' + e.message);
-  }
+  getYearsInRange(startDate, endDate).forEach(yr => {
+    try {
+      repoReadRawByYear(yr).rows.forEach(rw => {
+        const ts = String(rw.timestamp || '').trim();
+        const d = ts.slice(0, 10);
+        if (!isDateInRange(d, startDate, endDate)) return;
+        const eid = String(rw.employee_id || '').trim();
+        if (!eid || !d) return;
+        const rk = eid + '|' + d;
+        rawCountByEmpDate[rk] = (rawCountByEmpDate[rk] || 0) + 1;
+      });
+    } catch (e) {
+      Logger.log('read raw for missed scan penalty skip: ' + e.message);
+    }
+  });
 
   dailyRows.forEach(r => {
     const p = String(r.work_date).split('-');
@@ -464,8 +469,9 @@ function getPayrollDashboardData(yearMonth) {
   const dailyRowsByCode = {};
   const ym = String(yearMonth || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
   if (/^\d{4}-\d{2}$/.test(ym)) {
+    const period = repoGetPeriodRange(ym);
     repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-      .filter(r => String(r.work_date || '').indexOf(ym) === 0)
+      .filter(r => isDateInRange(r.work_date, period.start_date, period.end_date))
       .forEach(r => {
         const k = normEmpCode(r.code || r.employee_id);
         if (!k) return;
@@ -1095,8 +1101,9 @@ function getMonthCommissionData(yearMonth) {
 
   // คำนวณชั่วโมงทำงานปกติ + วันลาที่ได้สิทธิ์ (ไม่รวม OT และไม่นับวันขาด) จาก Attendance_Daily
   const hoursByEmp = {};
+  const commPeriod = repoGetPeriodRange(ym);
   repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-    .filter(r => String(r.work_date || '').indexOf(ym) === 0)
+    .filter(r => isDateInRange(r.work_date, commPeriod.start_date, commPeriod.end_date))
     .forEach(r => {
       const id = String(r.employee_id || '').trim();
       const hrs = (Number(r.work_minutes || 0) / 60) + Number(r.leave_hours || 0);

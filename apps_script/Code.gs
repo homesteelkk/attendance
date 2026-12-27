@@ -155,11 +155,11 @@ function adminGetInitData(adminSecret, yearMonth) {
   ensureAutoVacationQuotaMigration();
   ensureDevSepOctMigration();
   const ym = yearMonth || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
-  const period = withScriptLock(() => repoGetOrCreatePeriod(ym + '-01'));
+  const period = withScriptLock(() => repoGetPeriodRange(ym));
   const settings = repoGetSettings();
   return {
     yearMonth: ym,
-    period: { year_month: period.year_month, status: period.status, locked_by: period.locked_by, locked_at: period.locked_at },
+    period: { year_month: period.year_month, start_date: period.start_date, end_date: period.end_date, status: period.status, locked_by: period.locked_by, locked_at: period.locked_at },
     autoAbsentNotify: String(settings.AUTO_ABSENT_LINE_NOTIFY || 'FALSE').toUpperCase() === 'TRUE',
     employees: repoGetEmployees().filter(isActiveEmp).map(e => ({
       employee_id: e.employee_id, code: e.code || e.employee_id, name: e.name, nickname: e.nickname || '', department: e.department || ''
@@ -269,6 +269,11 @@ function adminExportLeaveOtSummaryCsv(adminSecret, yearMonth) {
 function adminSetPeriodStatus(adminSecret, yearMonth, newStatus, reason) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => setPeriodStatus(yearMonth, newStatus, 'ADMIN', reason));
+}
+
+function adminUpdatePeriodCutoff(adminSecret, yearMonth, endDate) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => repoUpdatePeriodCutoff(yearMonth, endDate, 'ADMIN'));
 }
 
 function adminGetAttachment(adminSecret, fileId) {

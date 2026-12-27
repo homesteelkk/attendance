@@ -344,28 +344,124 @@ function repoAppendAuditLog(who, action, targetTable, targetId, beforeObj, after
 
 /* ================= Payroll Period ================= */
 
-function repoFindPeriod(ym) {
-  const { rows } = repoReadAll(SHEETS.PAYROLL_PERIOD);
-  return rows.find(r => String(r.year_month) === ym) || null;
+function addDaysStr(dateStr, deltaDays) {
+  const p = String(dateStr || '').slice(0, 10).split('-').map(Number);
+  const dt = new Date(p[0], p[1] - 1, p[2] + (Number(deltaDays) || 0));
+  return Utilities.formatDate(dt, TIMEZONE, 'yyyy-MM-dd');
 }
 
-function repoGetOrCreatePeriod(dateStr) {
-  const ym = String(dateStr).slice(0, 7);
-  const found = repoFindPeriod(ym);
-  if (found) return found;
+function getAdjacentYearMonth(ym, deltaMonths) {
+  const p = String(ym || '').split('-').map(Number);
+  const dt = new Date(p[0], p[1] - 1 + (Number(deltaMonths) || 0), 1);
+  return Utilities.formatDate(dt, TIMEZONE, 'yyyy-MM');
+}
 
-  const p = ym.split('-');
-  const y = parseInt(p[0], 10);
-  const m = parseInt(p[1], 10) - 1;
+function getCalendarMonthBounds(ym) {
+  const p = String(ym || '').split('-').map(Number);
+  const y = p[0], m = p[1] - 1;
+  return {
+    start: Utilities.formatDate(new Date(y, m, 1), TIMEZONE, 'yyyy-MM-dd'),
+    end: Utilities.formatDate(new Date(y, m + 1, 0), TIMEZONE, 'yyyy-MM-dd')
+  };
+}
+
+function enumerateDates(startDate, endDate) {
+  const out = [];
+  if (!startDate || !endDate || startDate > endDate) return out;
+  let cur = String(startDate).slice(0, 10);
+  const end = String(endDate).slice(0, 10);
+  let guard = 0;
+  while (cur <= end && guard < 62) {
+    out.push(cur);
+    cur = addDaysStr(cur, 1);
+    guard++;
+  }
+  return out;
+}
+
+function isDateInRange(dateStr, startDate, endDate) {
+  const d = String(dateStr || '').slice(0, 10);
+  return !!d && d >= String(startDate || '') && d <= String(endDate || '');
+}
+
+function getYearsInRange(startDate, endDate) {
+  const y1 = parseInt(String(startDate || '').slice(0, 4), 10);
+  const y2 = parseInt(String(endDate || '').slice(0, 4), 10);
+  if (!y1 || !y2) return [Utilities.formatDate(new Date(), TIMEZONE, 'yyyy')];
+  const years = [];
+  for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) years.push(String(y));
+  return years;
+}
+
+function repoFindPeriod(ym) {
+  const { rows } = repoReadAll(SHEETS.PAYROLL_PERIOD);
+  return rows.find(r => String(r.year_month) === String(ym)) || null;
+}
+
+function repoGetOrCreatePeriodByYm(ym) {
+  const targetYm = String(ym || '').slice(0, 7);
+  const found = repoFindPeriod(targetYm);
+  const bounds = getCalendarMonthBounds(targetYm);
+  if (found) {
+    if (!found.start_date || !found.end_date) {
+      found.start_date = found.start_date || bounds.start;
+      found.end_date = found.end_date || bounds.end;
+    }
+    return found;
+  }
+
+  const prevYm = getAdjacentYearMonth(targetYm, -1);
+  const prev = repoFindPeriod(prevYm);
+  const prevBounds = getCalendarMonthBounds(prevYm);
+  let startDate = bounds.start;
+  if (prev && prev.end_date && String(prev.end_date) < prevBounds.end) {
+    startDate = addDaysStr(String(prev.end_date), 1);
+  }
+
   repoAppendRow(SHEETS.PAYROLL_PERIOD, {
-    year_month: ym,
-    start_date: Utilities.formatDate(new Date(y, m, 1), TIMEZONE, 'yyyy-MM-dd'),
-    end_date: Utilities.formatDate(new Date(y, m + 1, 0), TIMEZONE, 'yyyy-MM-dd'),
+    year_month: targetYm,
+    start_date: startDate,
+    end_date: bounds.end,
     status: 'open',
     locked_by: '',
     locked_at: ''
   });
-  return repoFindPeriod(ym);
+  return repoFindPeriod(targetYm);
+}
+
+function repoGetPeriodRange(ym) {
+  const p = repoGetOrCreatePeriodByYm(ym);
+  const bounds = getCalendarMonthBounds(ym);
+  return {
+    year_month: String(p.year_month || ym),
+    start_date: String(p.start_date || bounds.start),
+    end_date: String(p.end_date || bounds.end),
+    status: String(p.status || 'open'),
+    locked_by: p.locked_by || '',
+    locked_at: p.locked_at || ''
+  };
+}
+
+function repoResolvePeriodForDate(dateStr) {
+  const d = String(dateStr || '').slice(0, 10);
+  const { rows } = repoReadAll(SHEETS.PAYROLL_PERIOD);
+  const matched = rows.find(r => r.start_date && r.end_date && d >= String(r.start_date) && d <= String(r.end_date));
+  if (matched) return String(matched.year_month);
+
+  const calYm = d.slice(0, 7);
+  const calPeriod = rows.find(r => String(r.year_month) === calYm);
+  if (calPeriod && calPeriod.end_date && d > String(calPeriod.end_date)) {
+    const nextYm = getAdjacentYearMonth(calYm, 1);
+    repoGetOrCreatePeriodByYm(nextYm);
+    return nextYm;
+  }
+  repoGetOrCreatePeriodByYm(calYm);
+  return calYm;
+}
+
+function repoGetOrCreatePeriod(dateStr) {
+  const resolvedYm = repoResolvePeriodForDate(dateStr);
+  return repoGetOrCreatePeriodByYm(resolvedYm);
 }
 
 function repoAssertPeriodEditable(dateStr) {
@@ -374,6 +470,42 @@ function repoAssertPeriodEditable(dateStr) {
     throw new Error('งวดเดือน ' + period.year_month + ' ปิดและล็อกแล้ว ไม่สามารถเพิ่มหรือแก้ไขข้อมูลย้อนหลังได้ครับ');
   }
   return period.year_month;
+}
+
+function repoUpdatePeriodCutoff(ym, newEndDate, actor) {
+  const targetYm = String(ym || '').slice(0, 7);
+  const endStr = String(newEndDate || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(endStr)) throw new Error('รูปแบบวันที่ตัดรอบไม่ถูกต้อง');
+
+  const period = repoGetOrCreatePeriodByYm(targetYm);
+  if (String(period.status).toLowerCase() === 'locked') {
+    throw new Error('งวดเดือน ' + targetYm + ' ถูกล็อกแล้ว กรุณาปลดล็อกงวดก่อนเปลี่ยนวันตัดรอบครับ');
+  }
+  const bounds = getCalendarMonthBounds(targetYm);
+  const startStr = String(period.start_date || bounds.start);
+  if (endStr < startStr || endStr > bounds.end) {
+    throw new Error('วันตัดรอบต้องอยู่ระหว่าง ' + startStr + ' ถึง ' + bounds.end + ' ครับ');
+  }
+
+  const nextYm = getAdjacentYearMonth(targetYm, 1);
+  const nextPeriod = repoFindPeriod(nextYm);
+  if (nextPeriod && String(nextPeriod.status).toLowerCase() === 'locked') {
+    throw new Error('งวดถัดไป (' + nextYm + ') ถูกล็อกแล้ว ไม่สามารถเปลี่ยนวันตัดรอบได้ครับ');
+  }
+
+  repoUpdateRowByRowIndex(SHEETS.PAYROLL_PERIOD, period._rowIndex, { end_date: endStr });
+  if (nextPeriod) {
+    repoUpdateRowByRowIndex(SHEETS.PAYROLL_PERIOD, nextPeriod._rowIndex, { start_date: addDaysStr(endStr, 1) });
+  }
+
+  repoAppendAuditLog(actor || 'ADMIN', 'UPDATE_PERIOD_CUTOFF', SHEETS.PAYROLL_PERIOD, targetYm,
+    { end_date: period.end_date }, { end_date: endStr }, 'ตั้งวันตัดรอบงวดเดือน ' + targetYm + ' เป็น ' + endStr);
+
+  recomputeDailyForMonth(targetYm);
+  if (nextPeriod && safeRecomputeIfComputed(nextYm)) {
+    // recomputed next period if already computed
+  }
+  return repoGetPeriodRange(targetYm);
 }
 
 /* ================= Concurrency Lock ================= */

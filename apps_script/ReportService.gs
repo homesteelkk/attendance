@@ -262,7 +262,7 @@ function ingestRawScans(rowsInput, source, actor) {
       source: source,
       received_at: receivedAt
     });
-    affectedMonths.add(ts.slice(0, 7));
+    affectedMonths.add(repoResolvePeriodForDate(ts.slice(0, 10)));
   });
 
   let inserted = 0;
@@ -592,19 +592,24 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
 
 function recomputeDailyForMonth(yearMonth) {
   if (!/^\d{4}-\d{2}$/.test(String(yearMonth))) throw new Error('รูปแบบเดือนไม่ถูกต้อง');
-  const period = repoGetOrCreatePeriod(yearMonth + '-01');
+  const period = repoGetPeriodRange(yearMonth);
   if (String(period.status).toLowerCase() === 'locked') {
     throw new Error('งวดเดือน ' + yearMonth + ' ล็อกแล้ว จึงไม่คำนวณทับข้อมูลเดิมครับ');
   }
+  const startDate = period.start_date;
+  const endDate = period.end_date;
+  const dateList = enumerateDates(startDate, endDate);
 
   const settings = repoGetSettings();
   const employees = repoGetEmployees().filter(isActiveEmp);
-  const year = yearMonth.slice(0, 4);
-  const rawScans = repoReadRawByYear(year).rows;
+  const rawScans = [];
+  getYearsInRange(startDate, endDate).forEach(yr => {
+    try { rawScans.push.apply(rawScans, repoReadRawByYear(yr).rows); } catch (_) {}
+  });
   const allLeaveRows = repoReadAll(SHEETS.LEAVE).rows;
   const leaves = allLeaveRows.filter(isEffectiveLeave);
   const unpaidLeaves = allLeaveRows.filter(isUnpaidLeave);
-  const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.status).toUpperCase() === 'APPROVED' && String(o.ot_date).indexOf(yearMonth) === 0);
+  const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.status).toUpperCase() === 'APPROVED' && isDateInRange(o.ot_date, startDate, endDate));
   const holidaySet = repoGetHolidaySet();
   const today = todayStr();
 
@@ -613,7 +618,7 @@ function recomputeDailyForMonth(yearMonth) {
   const preservedMap = {};
   existingDaily.forEach(r => {
     const st = String(r.status);
-    if (String(r.work_date).indexOf(yearMonth) === 0 && (st === 'CORRECTED' || st === 'RESOLVED')) {
+    if (isDateInRange(r.work_date, startDate, endDate) && (st === 'CORRECTED' || st === 'RESOLVED')) {
       preservedMap[String(r.employee_id) + '|' + String(r.work_date)] = r;
     }
   });
@@ -621,22 +626,22 @@ function recomputeDailyForMonth(yearMonth) {
   const scanIndex = {};
   rawScans.forEach(s => {
     const t = String(s.timestamp || '');
-    if (t.indexOf(yearMonth) !== 0) return;
-    const key = String(s.employee_id) + '|' + t.slice(0, 10);
+    const wd = t.slice(0, 10);
+    if (!isDateInRange(wd, startDate, endDate)) return;
+    const key = String(s.employee_id) + '|' + wd;
     (scanIndex[key] = scanIndex[key] || []).push(t.slice(11, 16));
   });
 
-  const p = yearMonth.split('-');
-  const daysInMonth = new Date(parseInt(p[0], 10), parseInt(p[1], 10), 0).getDate();
   const headers = DB_SCHEMA.Attendance_Daily;
+  const periodIdx = headers.indexOf('period_id');
   const newRows = [];
 
   employees.forEach(emp => {
     const empId = String(emp.employee_id);
     const hireDate = String(emp.hire_date || '');
 
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateStr = yearMonth + '-' + pad2(d);
+    for (let dIdx = 0; dIdx < dateList.length; dIdx++) {
+      const dateStr = dateList[dIdx];
       if (hireDate && dateStr < hireDate) continue;
       const offDay = isOffDay(dateStr, holidaySet);
       const isFuture = dateStr > today;
@@ -657,6 +662,7 @@ function recomputeDailyForMonth(yearMonth) {
 
       const obj = computeDayMetrics(emp, dateStr, scanIn, scanOut, scanCount, dayLeaves, dayOTs, offDay, isFuture, settings,
         prev ? prev.admin_note : '', prev ? String(prev.status) : '', dayUnpaidLeaves);
+      obj.period_id = yearMonth;
       newRows.push(headers.map(h => obj[h]));
     }
   });
@@ -667,7 +673,8 @@ function recomputeDailyForMonth(yearMonth) {
   if (lastRow > 1) {
     keep = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues().filter(r => {
       const wd = r[0] instanceof Date ? Utilities.formatDate(r[0], TIMEZONE, 'yyyy-MM-dd') : String(r[0]);
-      return wd && wd.indexOf(yearMonth) !== 0;
+      const pid = periodIdx >= 0 ? String(r[periodIdx] || '') : '';
+      return wd && !isDateInRange(wd, startDate, endDate) && pid !== yearMonth;
     });
     sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
   }
@@ -728,9 +735,10 @@ function safeRecomputeEmployeeDates(employeeId, startDate, endDate) {
 
 function safeAutoRecompute(dateStr) {
   try {
-    const ym = String(dateStr || '').slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(ym)) {
-      recomputeDailyForMonth(ym);
+    const d = String(dateStr || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      const ym = repoResolvePeriodForDate(d);
+      if (/^\d{4}-\d{2}$/.test(ym)) recomputeDailyForMonth(ym);
     }
   } catch (e) {
     Logger.log('safeAutoRecompute skip: ' + e.message);
@@ -796,6 +804,10 @@ function adminCorrectDaily(workDate, employeeId, firstIn, lastOut, adminNote, re
 /* ================= Exception List & Individual Report ================= */
 
 function getMonthOverview(yearMonth) {
+  const period = repoGetPeriodRange(yearMonth);
+  const startDate = period.start_date;
+  const endDate = period.end_date;
+
   const allEmployees = repoGetEmployees();
   const activeEmpSet = {};
   const empNickMap = {};
@@ -806,11 +818,14 @@ function getMonthOverview(yearMonth) {
   });
 
   const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-    .filter(r => String(r.work_date).indexOf(yearMonth) === 0 && activeEmpSet[String(r.employee_id)]);
+    .filter(r => isDateInRange(r.work_date, startDate, endDate) && activeEmpSet[String(r.employee_id)]);
   const allLeaveRows = repoReadAll(SHEETS.LEAVE).rows;
-  const leaves = allLeaveRows.filter(l => String(l.start_date).indexOf(yearMonth) === 0 && activeEmpSet[String(l.employee_id)]);
-  const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.ot_date).indexOf(yearMonth) === 0 && activeEmpSet[String(o.employee_id)]);
-  const missed = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m => String(m.work_date).indexOf(yearMonth) === 0 && String(m.status) === 'OPEN' && activeEmpSet[String(m.employee_id)]);
+  const leaves = allLeaveRows.filter(l => {
+    const sd = String(l.start_date || ''), ed = String(l.end_date || sd);
+    return sd <= endDate && ed >= startDate && activeEmpSet[String(l.employee_id)];
+  });
+  const ots = repoReadAll(SHEETS.OT).rows.filter(o => isDateInRange(o.ot_date, startDate, endDate) && activeEmpSet[String(o.employee_id)]);
+  const missed = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m => isDateInRange(m.work_date, startDate, endDate) && String(m.status) === 'OPEN' && activeEmpSet[String(m.employee_id)]);
   const settings = repoGetSettings();
   const workHoursDay = Number(settings.WORK_HOURS_PER_DAY || 8);
   const workHoursMin = workHoursDay * 60;
@@ -1056,23 +1071,29 @@ function getIndividualTimesheet(employeeId, yearMonth) {
   const emp = repoFindEmployeeById(employeeId);
   if (!emp) throw new Error('ไม่พบข้อมูลพนักงานครับ');
 
+  const period = repoGetPeriodRange(yearMonth);
+  const startDate = period.start_date;
+  const endDate = period.end_date;
+
   const holidayMap = repoGetHolidayMap();
   const holidaySet = new Set(Object.keys(holidayMap));
   const skipScan = isSkipScanEmp(emp);
   const rawScanByDate = {};
-  try {
-    repoReadRawByYear(yearMonth.slice(0, 4)).rows.forEach(s => {
-      if (String(s.employee_id) !== String(emp.employee_id)) return;
-      const t = String(s.timestamp || '');
-      if (t.indexOf(yearMonth) !== 0) return;
-      const wd = t.slice(0, 10);
-      const hm = t.slice(11, 16);
-      if (hm) (rawScanByDate[wd] = rawScanByDate[wd] || []).push(hm);
-    });
-  } catch (_) {}
+  getYearsInRange(startDate, endDate).forEach(yr => {
+    try {
+      repoReadRawByYear(yr).rows.forEach(s => {
+        if (String(s.employee_id) !== String(emp.employee_id)) return;
+        const t = String(s.timestamp || '');
+        const wd = t.slice(0, 10);
+        if (!isDateInRange(wd, startDate, endDate)) return;
+        const hm = t.slice(11, 16);
+        if (hm) (rawScanByDate[wd] = rawScanByDate[wd] || []).push(hm);
+      });
+    } catch (_) {}
+  });
 
   const daily = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-    .filter(r => String(r.employee_id) === String(emp.employee_id) && String(r.work_date).indexOf(yearMonth) === 0)
+    .filter(r => String(r.employee_id) === String(emp.employee_id) && isDateInRange(r.work_date, startDate, endDate))
     .sort((a, b) => String(a.work_date).localeCompare(String(b.work_date)))
     .map(r => {
       const wd = String(r.work_date);
@@ -1092,13 +1113,15 @@ function getIndividualTimesheet(employeeId, yearMonth) {
       });
     });
 
-  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l =>
-    String(l.employee_id) === String(emp.employee_id) &&
-    (String(l.start_date).indexOf(yearMonth) === 0 || String(l.end_date).indexOf(yearMonth) === 0));
+  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l => {
+    if (String(l.employee_id) !== String(emp.employee_id)) return false;
+    const sd = String(l.start_date || ''), ed = String(l.end_date || sd);
+    return sd <= endDate && ed >= startDate;
+  });
   const ots = repoReadAll(SHEETS.OT).rows.filter(o =>
-    String(o.employee_id) === String(emp.employee_id) && String(o.ot_date).indexOf(yearMonth) === 0);
+    String(o.employee_id) === String(emp.employee_id) && isDateInRange(o.ot_date, startDate, endDate));
   const missedScans = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m =>
-    String(m.employee_id) === String(emp.employee_id) && String(m.work_date).indexOf(yearMonth) === 0);
+    String(m.employee_id) === String(emp.employee_id) && isDateInRange(m.work_date, startDate, endDate));
 
   const sum = k => daily.reduce((s, r) => s + Number(r[k] || 0), 0);
   const totalLateMin = sum('late_min');
@@ -1142,26 +1165,28 @@ function getIndividualTimesheet(employeeId, yearMonth) {
  * ตารางเวลาทำงานทั้งเดือนแบบ Matrix (พนักงานทุกคน × วันที่ 1–31) แยกสีดูง่ายในหน้าเดียว
  */
 function getMonthlyMatrix(yearMonth) {
-  const p = String(yearMonth).split('-');
-  const y = parseInt(p[0], 10);
-  const m = parseInt(p[1], 10);
-  const daysInMonth = new Date(y, m, 0).getDate();
+  const period = repoGetPeriodRange(yearMonth);
+  const startDate = period.start_date;
+  const endDate = period.end_date;
+  const dateList = enumerateDates(startDate, endDate);
   const dowTh = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+  const monthThShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   const holidayMap = repoGetHolidayMap();
   const today = todayStr();
 
-  const dayHeaders = [];
-  for (let d = 1; d <= daysInMonth; d++) {
-    const ds = yearMonth + '-' + pad2(d);
+  const dayHeaders = dateList.map(ds => {
+    const parts = ds.split('-').map(Number);
     const dowIdx = new Date(ds + 'T00:00:00+07:00').getDay();
-    dayHeaders.push({
-      day: d,
+    const isCrossMonth = ds.slice(0, 7) !== String(yearMonth);
+    return {
+      day: parts[2],
+      monthShort: isCrossMonth ? monthThShort[parts[1] - 1] : '',
       date: ds,
       dow: dowTh[dowIdx],
       isSunday: dowIdx === 0,
       holidayName: holidayMap[ds] || ''
-    });
-  }
+    };
+  });
 
   const settings = repoGetSettings();
   const shiftStart = parseHmToMinutes(settings.WORK_START_TIME || '08:00');
@@ -1170,28 +1195,34 @@ function getMonthlyMatrix(yearMonth) {
 
   const employees = repoGetEmployees().filter(isActiveEmp);
   const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-    .filter(r => String(r.work_date).indexOf(yearMonth) === 0);
+    .filter(r => isDateInRange(r.work_date, startDate, endDate));
   const allOts = repoReadAll(SHEETS.OT).rows
-    .filter(o => String(o.ot_date).indexOf(yearMonth) === 0);
+    .filter(o => isDateInRange(o.ot_date, startDate, endDate));
   const allLeaves = repoReadAll(SHEETS.LEAVE).rows
-    .filter(l => String(l.start_date).indexOf(yearMonth) === 0 || String(l.end_date).indexOf(yearMonth) === 0);
+    .filter(l => {
+      const sd = String(l.start_date || ''), ed = String(l.end_date || sd);
+      return sd <= endDate && ed >= startDate;
+    });
   const allMissed = repoReadAll(SHEETS.MISSED_SCAN).rows
-    .filter(m => String(m.work_date).indexOf(yearMonth) === 0);
+    .filter(m => isDateInRange(m.work_date, startDate, endDate));
 
   // ดึงเวลาสแกนนิ้วดิบ (Original) จาก Attendance_Raw_YYYY เพื่อเทียบกับเวลาที่แอดมินแก้
   const rawScanByKey = {};
-  try {
-    const rawRows = repoReadRawByYear(yearMonth.slice(0, 4)).rows;
-    rawRows.forEach(s => {
-      const t = String(s.timestamp || '');
-      if (t.indexOf(yearMonth) !== 0) return;
-      const k = String(s.employee_id) + '|' + t.slice(0, 10);
-      if (!rawScanByKey[k]) rawScanByKey[k] = [];
-      const hm = t.slice(11, 16);
-      if (hm) rawScanByKey[k].push(hm);
-    });
-    Object.keys(rawScanByKey).forEach(k => { rawScanByKey[k].sort(); });
-  } catch (_) {}
+  getYearsInRange(startDate, endDate).forEach(yr => {
+    try {
+      const rawRows = repoReadRawByYear(yr).rows;
+      rawRows.forEach(s => {
+        const t = String(s.timestamp || '');
+        const wd = t.slice(0, 10);
+        if (!isDateInRange(wd, startDate, endDate)) return;
+        const k = String(s.employee_id) + '|' + wd;
+        if (!rawScanByKey[k]) rawScanByKey[k] = [];
+        const hm = t.slice(11, 16);
+        if (hm) rawScanByKey[k].push(hm);
+      });
+    } catch (_) {}
+  });
+  Object.keys(rawScanByKey).forEach(k => { rawScanByKey[k].sort(); });
 
   // ดึงประวัติการแก้ไขเวลาโดยแอดมินจาก Audit_Log
   const corrByKey = {};
@@ -1456,9 +1487,10 @@ function exportTimeClockCsv(yearMonth) {
     'เวลาต้องทำ', 'โอที ระดับ1', 'โอที ระดับ2', 'โอที ระดับ3', 'มาสาย',
     'ออกก่อนเวลา', 'ขาดงาน', 'พักเที่ยง', 'เวลาเข้างาน', 'เวลาออกงาน'
   ];
+  const period = repoGetPeriodRange(yearMonth);
   const holidaySet = repoGetHolidaySet();
   const filtered = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-    .filter(r => String(r.work_date).indexOf(yearMonth) === 0)
+    .filter(r => isDateInRange(r.work_date, period.start_date, period.end_date))
     .sort((a, b) => (Number(a.code || a.employee_id) - Number(b.code || b.employee_id)) ||
       String(a.work_date).localeCompare(String(b.work_date)));
 
@@ -1495,9 +1527,13 @@ function exportLeaveOtSummaryCsv(yearMonth) {
     'ลาป่วย (ชม.)', 'ลากิจ (ชม.)', 'ลาพักร้อน (ชม.)', 'รอใบรับรองแพทย์ (รายการ)',
     'โอทีอนุมัติ (ชม.)', 'โอทีจ่ายจริง (ชม.)', 'สิทธิ์เบี้ยขยันเบื้องต้น'
   ];
+  const period = repoGetPeriodRange(yearMonth);
   const employees = repoGetEmployees().filter(isActiveEmp);
-  const daily = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows.filter(r => String(r.work_date).indexOf(yearMonth) === 0);
-  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l => String(l.start_date).indexOf(yearMonth) === 0 && isEffectiveLeave(l));
+  const daily = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows.filter(r => isDateInRange(r.work_date, period.start_date, period.end_date));
+  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l => {
+    const sd = String(l.start_date || ''), ed = String(l.end_date || sd);
+    return sd <= period.end_date && ed >= period.start_date && isEffectiveLeave(l);
+  });
 
   const lines = [headers.join(',')];
   employees.forEach(emp => {
@@ -1572,8 +1608,9 @@ function safeRecomputeIfComputed(yearMonth) {
     if (!/^\d{4}-\d{2}$/.test(String(yearMonth || ''))) return false;
     const period = repoFindPeriod(yearMonth);
     if (period && String(period.status).toLowerCase() === 'locked') return false;
+    const range = repoGetPeriodRange(yearMonth);
     const hasRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
-      .some(r => String(r.work_date || '').indexOf(yearMonth) === 0);
+      .some(r => isDateInRange(r.work_date, range.start_date, range.end_date));
     if (!hasRows) return false;
     recomputeDailyForMonth(yearMonth);
     return true;

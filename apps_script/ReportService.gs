@@ -1239,31 +1239,6 @@ function getMonthlyMatrix(yearMonth) {
   });
   Object.keys(rawScanByKey).forEach(k => { rawScanByKey[k].sort(); });
 
-  // ดึงประวัติการแก้ไขเวลาโดยแอดมินจาก Audit_Log
-  const corrByKey = {};
-  try {
-    repoReadAll(SHEETS.AUDIT_LOG).rows.forEach(a => {
-      if (String(a.action || '') !== 'CORRECT_ATTENDANCE') return;
-      const recId = String(a.target_id || a.record_id || '');
-      if (recId.indexOf('|' + yearMonth) === -1) return;
-      let bef = null, aft = null;
-      const rawBef = a.before !== undefined ? a.before : a.before_json;
-      const rawAft = a.after !== undefined ? a.after : a.after_json;
-      try { bef = rawBef ? JSON.parse(String(rawBef)) : null; } catch (_) {}
-      try { aft = rawAft ? JSON.parse(String(rawAft)) : null; } catch (_) {}
-      if (!corrByKey[recId]) corrByKey[recId] = [];
-      corrByKey[recId].push({
-        timestamp: String(a.timestamp || ''),
-        actor: String(a.who || a.actor || 'admin'),
-        before_in: bef ? String(bef.first_in || '') : '',
-        before_out: bef ? String(bef.last_out || '') : '',
-        after_in: aft ? String(aft.first_in || '') : '',
-        after_out: aft ? String(aft.last_out || '') : '',
-        reason: String(a.reason || '')
-      });
-    });
-  } catch (_) {}
-
   const dailyMap = {};
   dailyRows.forEach(r => { dailyMap[String(r.employee_id) + '|' + String(r.work_date)] = r; });
 
@@ -1414,7 +1389,6 @@ function getMonthlyMatrix(yearMonth) {
       const dayRawScans = rawScanByKey[key] || [];
       const rawIn = dayRawScans.length >= 1 ? dayRawScans[0] : '';
       const rawOut = dayRawScans.length >= 2 ? dayRawScans[dayRawScans.length - 1] : '';
-      const dayCorrs = corrByKey[key] || [];
       const four = extractFourScans(dayRawScans, r ? r.first_in : '', r ? r.last_out : '', !!(dh.holidayName || dh.isSunday), isSkipScanEmp(emp));
 
       return {
@@ -1438,7 +1412,6 @@ function getMonthlyMatrix(yearMonth) {
         lunch_in: four.lunch_in,
         missing_lunch_out: four.missing_lunch_out,
         missing_lunch_in: four.missing_lunch_in,
-        corrections: dayCorrs,
         work_minutes: r ? Number(r.work_minutes || 0) : 0,
         late_min: displayLate,
         absent_min: abs,
@@ -1487,6 +1460,39 @@ function getMonthlyMatrix(yearMonth) {
   });
 
   return { yearMonth: yearMonth, dayHeaders: dayHeaders, rows: rows };
+}
+
+/**
+ * โหลดประวัติการแก้ไขเวลา (CORRECT_ATTENDANCE) เฉพาะพนักงานและวันที่ระบุแบบ Lazy-load
+ */
+function getMatrixDayAudit(employeeId, workDate) {
+  const empId = String(employeeId || '').trim();
+  const wd = String(workDate || '').trim();
+  if (!empId || !wd) return [];
+  const targetKey = empId + '|' + wd;
+  const out = [];
+  try {
+    repoReadAll(SHEETS.AUDIT_LOG).rows.forEach(a => {
+      if (String(a.action || '') !== 'CORRECT_ATTENDANCE') return;
+      const recId = String(a.target_id || a.record_id || '');
+      if (recId !== targetKey) return;
+      let bef = null, aft = null;
+      const rawBef = a.before !== undefined ? a.before : a.before_json;
+      const rawAft = a.after !== undefined ? a.after : a.after_json;
+      try { bef = rawBef ? JSON.parse(String(rawBef)) : null; } catch (_) {}
+      try { aft = rawAft ? JSON.parse(String(rawAft)) : null; } catch (_) {}
+      out.push({
+        timestamp: String(a.timestamp || ''),
+        actor: String(a.who || a.actor || 'admin'),
+        before_in: bef ? String(bef.first_in || '') : '',
+        before_out: bef ? String(bef.last_out || '') : '',
+        after_in: aft ? String(aft.first_in || '') : '',
+        after_out: aft ? String(aft.last_out || '') : '',
+        reason: String(a.reason || '')
+      });
+    });
+  } catch (_) {}
+  return out;
 }
 
 /* ================= Export CSV (Excel Time Clock + Leave/OT Summary) ================= */

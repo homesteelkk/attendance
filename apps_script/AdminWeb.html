@@ -90,16 +90,20 @@
     .pill-violet { background: var(--violet-soft); color: #5b21b6; }
     .pill-gray { background: #f1f5f9; color: #64748b; }
 
+    .btn:focus-visible, .nav-item:focus-visible, .exc-chip:focus-visible, .subtab-btn:focus-visible, .pay-item:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .stats.stats-row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
     .stats.stats-row-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-    .stats.stats-row-5 .stat, .stats.stats-row-6 .stat { padding: 11px 13px; min-width: 0; }
-    .stats.stats-row-5 .stat .s-ico, .stats.stats-row-6 .stat .s-ico { width: 28px; height: 28px; font-size: 14px; margin-bottom: 6px; border-radius: 8px; }
-    .stats.stats-row-5 .stat .s-label, .stats.stats-row-6 .stat .s-label { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .stats.stats-row-5 .stat .s-val, .stats.stats-row-6 .stat .s-val { font-size: clamp(14.5px, 1.35vw, 19px); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .stats.stats-row-5 .stat .s-val small, .stats.stats-row-6 .stat .s-val small { font-size: clamp(10.5px, 0.9vw, 12px); }
+    .stats.stats-row-5 .stat, .stats.stats-row-6 .stat, .stats.stats-row-4 .stat { padding: 11px 13px; min-width: 0; }
+    .stats.stats-row-5 .stat .s-ico, .stats.stats-row-6 .stat .s-ico, .stats.stats-row-4 .stat .s-ico { width: 28px; height: 28px; font-size: 14px; margin-bottom: 6px; border-radius: 8px; }
+    .stats.stats-row-5 .stat .s-label, .stats.stats-row-6 .stat .s-label, .stats.stats-row-4 .stat .s-label { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stats.stats-row-5 .stat .s-val, .stats.stats-row-6 .stat .s-val, .stats.stats-row-4 .stat .s-val { font-size: clamp(14.5px, 1.35vw, 19px); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stats.stats-row-5 .stat .s-val small, .stats.stats-row-6 .stat .s-val small, .stats.stats-row-4 .stat .s-val small { font-size: clamp(10.5px, 0.9vw, 12px); }
     .stats.stats-row-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; max-width: 1180px; }
     .stats.stats-row-6 .stat .s-hint { font-size: 10.5px; margin-top: 5px; }
-    @media (max-width: 640px) { .stats.stats-row-5, .stats.stats-row-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .span-2-lg { grid-column: span 2; }
+    @media (max-width: 1150px) { .stats.stats-row-5, .stats.stats-row-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .stats.stats-row-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .stats.stats-row-5, .stats.stats-row-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stats.stats-row-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .span-2-lg { grid-column: auto !important; } }
 
     .pay-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
     .pay-toolbar-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -207,10 +211,11 @@
     .callout.warn { background: var(--amber-soft); color: #78350f; }
     code { background: #f1f5f9; padding: 1px 6px; border-radius: 6px; font-size: 12.5px; }
 
-    .matrix-tbl { border-collapse: collapse; font-size: 11.5px; width: max-content; min-width: 100%; }
-    .matrix-tbl th, .matrix-tbl td { border: 1px solid #cbd5e1; padding: 4px 3px; text-align: center; min-width: 44px; }
+    .matrix-tbl { border-collapse: separate; border-spacing: 0; font-size: 11.5px; width: max-content; min-width: 100%; }
+    .matrix-tbl th, .matrix-tbl td { border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 4px 3px; text-align: center; min-width: 44px; }
+    .matrix-tbl thead tr:first-child th { border-top: 1px solid #cbd5e1; }
     .matrix-tbl thead th { background: #1e3a8a; color: #fff; font-weight: 600; position: sticky; top: 0; z-index: 2; }
-    .matrix-tbl .sticky-col { position: sticky; left: 0; background: #fff; z-index: 3; text-align: left; padding: 5px 10px; min-width: 190px; white-space: nowrap; font-weight: 600; box-shadow: 2px 0 4px rgba(0,0,0,.05); }
+    .matrix-tbl .sticky-col { position: sticky; left: 0; background: #fff; z-index: 3; text-align: left; padding: 5px 10px; min-width: 190px; white-space: nowrap; font-weight: 600; border-left: 1px solid #cbd5e1; box-shadow: 2px 0 4px rgba(0,0,0,.05); }
     .matrix-tbl thead .sticky-col { background: #0f1f4b; color: #fff; z-index: 4; }
     .mx-cell { cursor: pointer; line-height: 1.25; transition: filter .1s; }
     .mx-cell:hover { filter: brightness(.93); }
@@ -339,7 +344,8 @@
       .toast-wrap { left: 14px; right: 14px; bottom: 80px; }
     }
     /* Accounting Summary Tab */
-    .acc-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; align-items: end; height: 190px; padding: 14px 10px 6px; background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; }
+    #accChartWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .acc-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; align-items: end; height: 190px; min-width: 560px; padding: 14px 10px 6px; background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; }
     .acc-bar-col { display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; cursor: pointer; }
     .acc-bar-val { font-size: 10.5px; color: var(--text-2); font-weight: 600; white-space: nowrap; }
     .acc-bar-track { width: 100%; max-width: 38px; height: 125px; display: flex; align-items: flex-end; justify-content: center; background: #e2e8f0; border-radius: 7px; overflow: hidden; }
@@ -524,7 +530,7 @@
               <h3 class="card-title">ตารางเวลารายวัน</h3>
               <div class="card-sub">กด <b>แก้ไข</b> เพื่อปรับเวลาพร้อมบันทึก Audit Log (ไม่แตะข้อมูลดิบ)</div>
             </div>
-            <button class="btn btn-soft-blue btn-sm" onclick="openAdminCreateLeaveModal($('empSelect').value, '')">➕ เพิ่มใบลา / ลาย้อนหลัง</button>
+            <button id="personAddLeaveBtn" class="btn btn-soft-blue btn-sm" onclick="openAdminCreateLeaveModal($('empSelect').value, '')">➕ เพิ่มใบลา / ลาย้อนหลัง</button>
           </div>
           <div id="personTable"></div>
         </div>
@@ -537,8 +543,11 @@
       <!-- Tab: Pending & Acknowledge -->
       <section id="tab-pending" class="hidden">
         <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px;">
-          <div style="font-size:13.5px; color:var(--text-2);">ต้องการลงใบลาย้อนหลัง หรืออนุมัติชั่วโมงลาให้พนักงานโดยตรง?</div>
-          <button class="btn btn-primary btn-sm" onclick="openAdminCreateLeaveModal('', '')">➕ เพิ่มใบลา / ลาย้อนหลังให้พนักงาน</button>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; flex:1; min-width:220px;">
+            <input id="pendingSearchInput" class="input" style="max-width:300px; padding:7px 11px; font-size:13px;" placeholder="🔍 ค้นหาชื่อพนักงาน / ประเภท / เหตุผล..." oninput="onPendingSearchInput(this.value)" />
+            <span style="font-size:13px; color:var(--text-2);">ลงใบลาย้อนหลังหรืออนุมัติชั่วโมงลาโดยตรง:</span>
+          </div>
+          <button id="pendingAddLeaveBtn" class="btn btn-primary btn-sm" onclick="openAdminCreateLeaveModal('', '')">➕ เพิ่มใบลา / ลาย้อนหลังให้พนักงาน</button>
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">🌴 ลาพักร้อนรออนุมัติ</h3><span id="pendVacCount" class="pill pill-amber">0 รายการ</span></div>
@@ -559,7 +568,13 @@
           <div id="pendingMissedScans" class="req-list"></div>
         </div>
         <div class="card">
-          <div class="card-head"><h3 class="card-title">📋 ลากิจ / ลาป่วย (แจ้งเพื่อทราบ)</h3><span id="unackCount" class="pill pill-blue">0 รายการ</span></div>
+          <div class="card-head">
+            <h3 class="card-title">📋 ลากิจ / ลาป่วย (แจ้งเพื่อทราบ)</h3>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button id="btnBulkAckLeaves" class="btn btn-soft-blue btn-sm hidden" onclick="bulkAckAllLeaves()">✅ รับทราบทั้งหมด</button>
+              <span id="unackCount" class="pill pill-blue">0 รายการ</span>
+            </div>
+          </div>
           <div id="unackLeaves" class="req-list"></div>
         </div>
         <div class="card">
@@ -646,7 +661,7 @@
               <button class="btn btn-ghost btn-sm" onclick="loadBonuses()">🔄 รีเฟรช</button>
             </div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; align-items:end; padding:14px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; margin-bottom:16px;">
-              <div style="grid-column:span 2;">
+              <div class="span-2-lg">
                 <label class="card-sub" style="display:block; margin-bottom:4px;">พนักงานที่หาโครง *</label>
                 <select id="ffEmp" class="select"></select>
               </div>
@@ -654,7 +669,7 @@
                 <label class="card-sub" style="display:block; margin-bottom:4px;">เลขที่บิล</label>
                 <input type="text" id="ffBill" class="input" placeholder="เช่น IV6909-0012" />
               </div>
-              <div style="grid-column:span 2;">
+              <div class="span-2-lg">
                 <label class="card-sub" style="display:block; margin-bottom:4px;">ชื่อลูกค้า / โครงการ *</label>
                 <input type="text" id="ffCustomer" class="input" placeholder="ระบุชื่อลูกค้า" />
               </div>
@@ -842,7 +857,7 @@
                 <span class="rate-pill">อายุสมาชิกปีแรก สมทบสูงสุด 2%</span>
                 <span class="rate-pill">อายุสมาชิก 1 ปี+ สมทบสูงสุด 3%</span>
               </div>
-              <div id="pvdStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
+              <div id="pvdStats" class="stats stats-row-4" style="margin-bottom:14px;"></div>
               <div id="pvdTableWrap"></div>
             </div>
 
@@ -865,7 +880,7 @@
                 </label>
               </div>
               <div id="pvdDashScopeNote" style="font-size:12.5px; color:#475569; margin-bottom:10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;"></div>
-              <div id="pvdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
+              <div id="pvdDashStats" class="stats stats-row-4" style="margin-bottom:14px;"></div>
               <div id="pvdDashBody"></div>
             </div>
           </div>
@@ -902,7 +917,7 @@
               </label>
             </div>
             <div id="ytdDashScopeNote" style="font-size:12.5px; color:#475569; margin-bottom:10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;"></div>
-            <div id="ytdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
+            <div id="ytdDashStats" class="stats stats-row-4" style="margin-bottom:14px;"></div>
             <div id="ytdDashBody"></div>
           </div>
         </div>
@@ -925,7 +940,7 @@
           <div style="font-size:12px; color:var(--text-2); background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:7px 11px; margin-bottom:12px;">
             ℹ️ ระบบเก็บยอดสรุปบัญชีแยกตามปี/เดือนอัตโนมัติใน <b>Factory_Payroll_DB → Accounting_Monthly</b> • <b>💡 คลิกที่ตัวเลขช่องใดก็ได้ในตาราง</b> เพื่อดูรายละเอียดที่มาของยอดแยกรายบุคคลครับ
           </div>
-          <div id="accStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:16px;"></div>
+          <div id="accStats" class="stats stats-row-4" style="margin-bottom:16px;"></div>
           <div style="margin-bottom:16px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
               <div style="font-weight:700; font-size:14px;">📈 ยอดจ่ายเงินเดือนสุทธิรายเดือน (ม.ค.–ธ.ค.)</div>
@@ -1135,6 +1150,7 @@
       adminCorrectAttendance: 'กำลังบันทึกการแก้ไขเวลา...',
       adminDecideItem: 'กำลังบันทึกผลการพิจารณาและแจ้ง LINE...',
       adminAcknowledgeLeave: 'กำลังบันทึกรับทราบและแจ้ง LINE...',
+      adminBulkAcknowledgeLeaves: 'กำลังบันทึกรับทราบทั้งหมดและแจ้ง LINE...',
       adminDecideSickLeave: 'กำลังบันทึกสิทธิ์ลาป่วยและแจ้ง LINE...',
       adminCancelLeave: 'กำลังยกเลิกใบลาและแจ้ง LINE...',
       adminCreateLeave: 'กำลังบันทึกใบลาและคำนวณเวลาใหม่...',
@@ -1260,6 +1276,36 @@
       const el = $('mobileMoreDrawer');
       if (el) el.classList.toggle('hidden', !open);
     }
+    function debounce(fn, waitMs = 300) {
+      let t = null;
+      return (...args) => {
+        if (t) clearTimeout(t);
+        t = setTimeout(() => fn(...args), waitMs);
+      };
+    }
+    let _matrixAuditSeq = 0;
+    let PENDING_SEARCH = '';
+    const onPendingSearchInput = debounce(val => {
+      PENDING_SEARCH = String(val || '');
+      if (INIT_CACHE) {
+        renderPending(
+          INIT_CACHE.pendingVacations || [],
+          INIT_CACHE.pendingOTs || [],
+          INIT_CACHE.unackLeaves || [],
+          INIT_CACHE.processedLeaves || [],
+          INIT_CACHE.processedOTs || [],
+          INIT_CACHE.pendingMissedScans || []
+        );
+      }
+    }, 300);
+    const onPayrollSearchInput = debounce(val => {
+      PAYROLL_SEARCH = String(val || '');
+      renderPayrollListOnly();
+    }, 300);
+    const onEmpDirSearchInput = debounce(val => {
+      EMP_DIR_SEARCH = String(val || '');
+      renderEmpDirList();
+    }, 300);
     function snapshotInit() {
       if (!INIT_CACHE) return null;
       return JSON.parse(JSON.stringify({
@@ -1467,6 +1513,8 @@
           $('cutoffLabel').textContent = fmtDashDate(res.period.end_date);
         }
         if ($('cutoffBtn')) $('cutoffBtn').disabled = STATE.locked;
+        if ($('personAddLeaveBtn')) { $('personAddLeaveBtn').disabled = STATE.locked; $('personAddLeaveBtn').title = STATE.locked ? 'งวดนี้ถูกล็อกแล้ว' : ''; }
+        if ($('pendingAddLeaveBtn')) { $('pendingAddLeaveBtn').disabled = STATE.locked; $('pendingAddLeaveBtn').title = STATE.locked ? 'งวดนี้ถูกล็อกแล้ว' : ''; }
         $('lockBtn').classList.toggle('hidden', STATE.locked);
         $('unlockBtn').classList.toggle('hidden', !STATE.locked);
         const autoEl = $('autoAbsentNotifyToggle');
@@ -1707,15 +1755,7 @@
       if (hasDiffFromRaw) {
         const inChanged = (c.first_in || '') !== (c.raw_in || '');
         const outChanged = (c.last_out || '') !== (c.raw_out || '');
-        const corrRows = corrs.length ? `<div style="margin-top:8px; padding-top:8px; border-top:1px dashed #d8b4fe; font-size:12px; color:#475569; display:grid; gap:3px;">
-          <div style="font-weight:700; color:#6d28d9;">🕒 ประวัติการแก้เวลา (${corrs.length} ครั้ง):</div>
-          ${corrs.map(h => {
-            const tsStr = h.timestamp ? (shortDate(h.timestamp.slice(0, 10)) + ' ' + h.timestamp.slice(11, 16)) : '-';
-            const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
-            const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
-            return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
-          }).join('')}
-        </div>` : '';
+        const corrRows = `<div id="mcAuditBox" style="margin-top:8px; padding-top:8px; border-top:1px dashed #d8b4fe; font-size:12px; color:#475569; display:grid; gap:3px;">⏳ กำลังโหลดประวัติการแก้ไข...</div>`;
         compareHtml = `<div style="background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:10px 12px; margin-bottom:10px;">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:12.5px;">
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
@@ -1735,7 +1775,10 @@
         compareHtml = `<div style="font-size:12px; color:var(--text-2); background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:7px 10px; margin-bottom:10px;">
           🖐️ สแกนจากเครื่อง (${rawScans.length} ครั้ง): <b class="mono">${esc(rawScans.join(', '))}</b> <span style="color:var(--green);">• ปกติ (ไม่มีการแก้ไข)</span>
           ${lunchWarnHtml}
+          <div id="mcAuditBox" style="display:none; margin-top:6px; padding-top:6px; border-top:1px dashed #cbd5e1; font-size:12px; color:#475569;"></div>
         </div>`;
+      } else {
+        compareHtml = `<div id="mcAuditBox" style="display:none; background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:8px 12px; margin-bottom:10px; font-size:12px; color:#475569;"></div>`;
       }
 
       const evHtml = ev.length
@@ -1789,6 +1832,29 @@
         </div>
       </div></div>`;
       initAdminTime24(root);
+      const auditSeq = ++_matrixAuditSeq;
+      callSilent('adminGetMatrixDayAudit', r.employee_id, c.date).then(list => {
+        if (auditSeq !== _matrixAuditSeq) return;
+        const box = $('mcAuditBox');
+        if (!box) return;
+        const arr = Array.isArray(list) ? list : [];
+        if (!arr.length) {
+          box.innerHTML = '';
+          box.style.display = 'none';
+          return;
+        }
+        box.style.display = 'grid';
+        box.style.gap = '3px';
+        box.innerHTML = `<div style="font-weight:700; color:#6d28d9;">🕒 ประวัติการแก้เวลา (${arr.length} ครั้ง):</div>` + arr.map(h => {
+          const tsStr = h.timestamp ? (shortDate(String(h.timestamp).slice(0, 10)) + ' ' + String(h.timestamp).slice(11, 16)) : '-';
+          const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
+          const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
+          return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
+        }).join('');
+      }).catch(() => {
+        const box = $('mcAuditBox');
+        if (box) { box.innerHTML = ''; box.style.display = 'none'; }
+      });
       const close = () => { root.innerHTML = ''; };
       root.querySelector('[data-act="cancel"]').onclick = close;
       root.querySelector('[data-act="person"]').onclick = () => { close(); openPerson(r.employee_id); };
@@ -1902,10 +1968,10 @@
             <td><span class="pill ${r.kind === 'MISSED_SCAN' ? 'pill-blue' : 'pill-amber'}">${esc(EXC_LABELS[r.code] || r.code)}</span></td>
             <td class="note">${esc(r.detail)}</td>
             <td style="white-space:nowrap;">
-              ${r.kind === 'MISSED_SCAN' ? `<button class="btn btn-soft-green btn-sm" data-act="approve-missed-scan" data-report-id="${esc(r.target_id)}" data-prop-in="${esc(r.proposed_in || '')}" data-prop-out="${esc(r.proposed_out || '')}" data-is-offsite="${r.is_offsite ? '1' : '0'}">✅ อนุมัติเลย</button>` : ''}
+              ${r.kind === 'MISSED_SCAN' ? `<button class="btn btn-soft-green btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="approve-missed-scan" data-report-id="${esc(r.target_id)}" data-prop-in="${esc(r.proposed_in || '')}" data-prop-out="${esc(r.proposed_out || '')}" data-is-offsite="${r.is_offsite ? '1' : '0'}">✅ อนุมัติเลย</button>` : ''}
               ${(r.code === 'ABSENT' || r.code === 'ODD_SCAN') ? `<button class="btn btn-soft-blue btn-sm" data-act="send-single-absent-line" data-emp-id="${esc(r.employee_id)}" data-work-date="${esc(r.work_date)}" data-name="${esc(r.name)}" data-code="${esc(r.code)}" data-detail="${esc(r.detail)}">📩 แจ้ง LINE</button>` : ''}
-              ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" data-act="open-correct-modal" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}" data-name="${esc(r.name)}" data-first-in="${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_in || r.first_in) : r.first_in)}" data-last-out="${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_out || r.last_out) : r.last_out)}" data-note="${esc(r.clean_reason || '')}">✏️ แก้เวลา</button>` : ''}
-              ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT' && r.kind !== 'MISSED_SCAN') ? `<button class="btn btn-soft-green btn-sm" data-act="resolve-exc" data-kind="${esc(r.kind)}" data-target-id="${esc(r.target_id)}" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}">✓ ตรวจแล้ว</button>` : ''}
+              ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="open-correct-modal" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}" data-name="${esc(r.name)}" data-first-in="${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_in || r.first_in) : r.first_in)}" data-last-out="${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_out || r.last_out) : r.last_out)}" data-note="${esc(r.clean_reason || '')}">✏️ แก้เวลา</button>` : ''}
+              ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT' && r.kind !== 'MISSED_SCAN') ? `<button class="btn btn-soft-green btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="resolve-exc" data-kind="${esc(r.kind)}" data-target-id="${esc(r.target_id)}" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}">✓ ตรวจแล้ว</button>` : ''}
               <button class="btn btn-ghost btn-sm" data-act="open-person" data-emp-id="${esc(r.employee_id)}">ดูรายคน</button>
             </td>
           </tr>`).join('')}</tbody></table></div>`;
@@ -2121,7 +2187,7 @@
             <td class="num">${num(r.leave_hours)}</td>
             <td class="num"><b>${r.ot_paid_hours > 0 ? esc(fmtOtDur(r.ot_paid_hours)) : '-'}</b></td>
             <td style="min-width:240px;">${buildDayEvents(r)}</td>
-            <td>${isFutureDay ? '' : `<button class="btn btn-ghost btn-sm" data-act="open-correct-modal" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}" data-name="${esc(e.name)}" data-first-in="${esc(r.first_in)}" data-last-out="${esc(r.last_out)}" data-note="${esc(r.admin_note)}">✏️ แก้ไข</button>`}</td>
+            <td>${isFutureDay ? '' : `<button class="btn btn-ghost btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="open-correct-modal" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}" data-name="${esc(e.name)}" data-first-in="${esc(r.first_in)}" data-last-out="${esc(r.last_out)}" data-note="${esc(r.admin_note)}">✏️ แก้ไข</button>`}</td>
           </tr>`;
         }).join('')}</tbody></table></div>` : emptyState('📭', 'ยังไม่มีข้อมูลรายวันของเดือนนี้');
 
@@ -2480,6 +2546,21 @@
       };
     }
 
+    const LEAVE_FLAG_TH = {
+      PERSONAL_UNDER_8H_UNPAID: 'ลากิจแจ้งล่วงหน้า < 8 ชม. (ไม่ได้สิทธิ์ลา)',
+      PERSONAL_LIMIT_EXCEEDED: 'เกินโควตาลากิจประจำปี',
+      CONSECUTIVE_LEAVE_3PLUS: 'หยุดต่อเนื่อง 3+ วัน',
+      SICK_NO_CERT_OVER_LIMIT: 'ลาป่วยไม่มีใบรับรองแพทย์เกินสิทธิ์เดือนนี้',
+      WAITING_MEDICAL_CERT: 'รอส่งใบรับรองแพทย์',
+      LATE_NOTICE: 'แจ้งลาล่าช้า',
+      URGENT: 'ลาด่วน'
+    };
+    function formatLeaveFlags(flagsStr) {
+      return String(flagsStr || '').split(',').map(f => f.trim()).filter(Boolean)
+        .map(f => `<span class="pill pill-amber" style="font-size:11px; padding:2px 8px;">⚠️ ${esc(LEAVE_FLAG_TH[f] || f)}</span>`)
+        .join(' ');
+    }
+
     function leaveCard(l, mode) {
       const icon = l.leave_type === 'ลาป่วย' ? '🤒' : l.leave_type === 'ลาพักร้อน' ? '🌴' : l.leave_type === 'ลาอบรม' ? '🎓' : '💼';
       const dur = l.duration_mode === 'HOURS' ? `${l.hours} ชม.` : `${l.days} วัน`;
@@ -2509,13 +2590,14 @@
       }
       let actionBtns = '';
       const stUp = String(l.status || '').toUpperCase();
+      const lockAttr = STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : '';
       if (mode === 'DECIDE') {
-        actionBtns = `<button class="btn btn-soft-red btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="0">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="1">✓ อนุมัติ</button>`;
+        actionBtns = `<button class="btn btn-soft-red btn-sm" ${lockAttr} data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="0">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" ${lockAttr} data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="1">✓ อนุมัติ</button>`;
       } else if (mode === 'ACK') {
         if (l.leave_type === 'ลาป่วย') {
-          actionBtns = `<button class="btn btn-soft-red btn-sm" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="0">รับทราบ (ไม่อนุมัติใช้สิทธิ์)</button><button class="btn btn-success btn-sm" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="1">✓ รับทราบ (อนุมัติใช้สิทธิ์ได้)</button>`;
+          actionBtns = `<button class="btn btn-soft-red btn-sm" ${lockAttr} data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="0">รับทราบ (ไม่อนุมัติใช้สิทธิ์)</button><button class="btn btn-success btn-sm" ${lockAttr} data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="1">✓ รับทราบ (อนุมัติใช้สิทธิ์ได้)</button>`;
         } else {
-          actionBtns = `<button class="btn btn-soft-blue btn-sm" data-act="ack-leave" data-id="${esc(l.request_id)}">👍 รับทราบ</button>`;
+          actionBtns = `<button class="btn btn-soft-blue btn-sm" ${lockAttr} data-act="ack-leave" data-id="${esc(l.request_id)}">👍 รับทราบ</button>`;
         }
       } else if (!STATE.locked && stUp !== 'REJECTED' && stUp !== 'CANCELLED') {
         actionBtns = `<button class="btn btn-soft-red btn-sm" data-act="admin-cancel-item" data-kind="LEAVE" data-id="${esc(l.request_id)}" data-label="${esc(l.name)} • ${esc(l.leave_type)} (${esc(dText)})">↩️ ยกเลิก</button>`;
@@ -2532,7 +2614,7 @@
         <div class="req-ico" style="background:var(--brand-soft)">${icon}</div>
         <div>
           <div class="req-title">${esc(dispName)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill ${stPillCls}">${esc(thStatus(l.status))}</span></div>
-          <div class="req-meta"><span>📅 ${esc(dText)}</span><span>💬 ${esc(l.reason || '-')}</span>${l.flags ? `<span style="color:var(--amber);">⚠️ ${esc(l.flags)}</span>` : ''}${l.reject_reason ? `<span style="color:var(--red);">❗ ${esc(l.reject_reason)}</span>` : ''}</div>
+          <div class="req-meta"><span>📅 ${esc(dText)}</span><span>💬 ${esc(l.reason || '-')}</span>${l.flags ? formatLeaveFlags(l.flags) : ''}${l.reject_reason ? `<span style="color:var(--red);">❗ ${esc(l.reject_reason)}</span>` : ''}</div>
           ${extraHtml}
         </div>
         <div class="req-actions">
@@ -2567,7 +2649,7 @@
           ${scanHtml}
         </div>
         <div class="req-actions">
-          ${canDecide ? `<button class="btn btn-soft-red btn-sm" data-act="decide" data-type="OT" data-id="${esc(o.request_id)}" data-approved="0">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" data-act="open-approve-ot-modal" data-id="${esc(o.request_id)}" data-name="${esc(o.name)}" data-ot-date="${esc(o.ot_date)}" data-req-start="${esc(o.requested_start)}" data-req-end="${esc(o.requested_end)}" data-scan-in="${esc(o.actual_first_in || '')}" data-scan-out="${esc(o.actual_last_out || '')}">✓ อนุมัติ / แก้เวลา</button>` : ''}
+          ${canDecide ? `<button class="btn btn-soft-red btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="decide" data-type="OT" data-id="${esc(o.request_id)}" data-approved="0">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="open-approve-ot-modal" data-id="${esc(o.request_id)}" data-name="${esc(o.name)}" data-ot-date="${esc(o.ot_date)}" data-req-start="${esc(o.requested_start)}" data-req-end="${esc(o.requested_end)}" data-scan-in="${esc(o.actual_first_in || '')}" data-scan-out="${esc(o.actual_last_out || '')}">✓ อนุมัติ / แก้เวลา</button>` : ''}
           ${canCancelOt ? `<button class="btn btn-soft-red btn-sm" data-act="admin-cancel-item" data-kind="OT" data-id="${esc(o.request_id)}" data-label="${esc(o.name)} • โอทีวันที่ ${esc(shortDate(o.ot_date))}">↩️ ยกเลิก</button>` : ''}
         </div>
       </div>`;
@@ -2583,8 +2665,8 @@
         <p>วันที่ ${esc(shortDate(otDate))} (แก้ไขเวลาที่อนุมัติได้ก่อนกดยืนยัน)</p>
         <div class="callout" style="margin-bottom:12px;"><span>ℹ️</span><div>${scanInfo}</div></div>
         <div class="grid-2">
-          <div><label class="card-sub">เวลาเริ่ม OT</label><input id="otAppStart" type="time" class="input" value="${esc(reqStart)}" /></div>
-          <div><label class="card-sub">เวลาสิ้นสุด OT</label><input id="otAppEnd" type="time" class="input" value="${esc(reqEnd)}" /></div>
+          <div><label class="card-sub">เวลาเริ่ม OT (24 ชม.)</label><input id="otAppStart" type="hidden" value="${esc(reqStart)}" /><div class="admin-time24" data-t24="otAppStart"></div></div>
+          <div><label class="card-sub">เวลาสิ้นสุด OT (24 ชม.)</label><input id="otAppEnd" type="hidden" value="${esc(reqEnd)}" /><div class="admin-time24" data-t24="otAppEnd"></div></div>
         </div>
         <label style="display:flex; gap:8px; align-items:flex-start; margin-top:10px; font-size:13px; cursor:pointer;">
           <input type="checkbox" id="otOffsiteCheck" style="margin-top:3px;" />
@@ -2595,6 +2677,7 @@
           <button class="btn btn-success" id="otAppSave">✓ ยืนยันอนุมัติ OT</button>
         </div>
       </div></div>`;
+      initAdminTime24(root);
       $('otAppCancel').onclick = () => { root.innerHTML = ''; };
       $('otAppSave').onclick = async () => {
         const opts = {
@@ -2648,9 +2731,9 @@
           <div class="req-meta"><span>💬 เหตุผล: <b>${esc(m.reason || '-')}</b></span></div>
         </div>
         <div class="req-actions">
-          <button class="btn btn-success btn-sm" data-act="approve-missed-scan" data-report-id="${esc(m.report_id)}" data-prop-in="${esc(m.proposed_in)}" data-prop-out="${esc(m.proposed_out)}" data-is-offsite="${m.is_offsite ? '1' : '0'}">✅ อนุมัติ & แก้เวลาให้เลย</button>
-          <button class="btn btn-soft-blue btn-sm" data-act="open-correct-modal" data-work-date="${esc(m.work_date)}" data-emp-id="${esc(m.employee_id)}" data-name="${esc(m.name)}" data-first-in="${esc(m.proposed_in)}" data-last-out="${esc(m.proposed_out)}" data-note="${esc(noteForModal)}">✏️ ปรับเวลาก่อนอนุมัติ</button>
-          <button class="btn btn-soft-red btn-sm" data-act="reject-missed-scan" data-report-id="${esc(m.report_id)}">✕ ไม่อนุมัติ</button>
+          <button class="btn btn-success btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="approve-missed-scan" data-report-id="${esc(m.report_id)}" data-prop-in="${esc(m.proposed_in)}" data-prop-out="${esc(m.proposed_out)}" data-is-offsite="${m.is_offsite ? '1' : '0'}">✅ อนุมัติ & แก้เวลาให้เลย</button>
+          <button class="btn btn-soft-blue btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="open-correct-modal" data-work-date="${esc(m.work_date)}" data-emp-id="${esc(m.employee_id)}" data-name="${esc(m.name)}" data-first-in="${esc(m.proposed_in)}" data-last-out="${esc(m.proposed_out)}" data-note="${esc(noteForModal)}">✏️ ปรับเวลาก่อนอนุมัติ</button>
+          <button class="btn btn-soft-red btn-sm" ${STATE.locked ? 'disabled title="งวดนี้ถูกล็อกแล้ว"' : ''} data-act="reject-missed-scan" data-report-id="${esc(m.report_id)}">✕ ไม่อนุมัติ</button>
         </div>
       </div>`;
     }
@@ -2712,18 +2795,41 @@
       const msList = missedScans || [];
       const total = vacs.length + ots.length + unacks.length + msList.length;
       document.querySelectorAll('[data-pending-count]').forEach(el => { el.textContent = total; el.classList.toggle('hidden', total === 0); });
-      $('pendVacCount').textContent = `${vacs.length} รายการ`;
-      $('pendOtCount').textContent = `${ots.length} รายการ`;
-      if ($('pendMissedCount')) $('pendMissedCount').textContent = `${msList.length} รายการ`;
-      $('unackCount').textContent = `${unacks.length} รายการ`;
-      $('pendingVacations').innerHTML = vacs.length ? vacs.map(l => leaveCard(l, 'DECIDE')).join('') : emptyState('✨', 'ไม่มีใบลาพักร้อนค้างอนุมัติ');
-      $('pendingOts').innerHTML = ots.length ? ots.map(o => otCard(o, true)).join('') : emptyState('✨', 'ไม่มีคำขอโอทีค้างอนุมัติ');
-      if ($('pendingMissedScans')) $('pendingMissedScans').innerHTML = msList.length ? msList.map(m => missedScanCard(m)).join('') : emptyState('✨', 'ไม่มีคำขอแจ้งลืมสแกนค้างอนุมัติ');
-      $('unackLeaves').innerHTML = unacks.length ? unacks.map(l => leaveCard(l, 'ACK')).join('') : emptyState('✨', 'ไม่มีใบลาค้างรับทราบ');
+
+      const q = PENDING_SEARCH.trim().toLowerCase();
+      const matchReq = item => {
+        if (!q) return true;
+        const empObj = (STATE.employees || []).find(x => String(x.employee_id) === String(item.employee_id));
+        const hay = `${item.name || ''} ${item.nickname || (empObj && empObj.nickname) || ''} ${item.leave_type || ''} ${item.reason || ''} ${item.job_reference || ''} ${item.start_date || item.ot_date || item.work_date || ''}`.toLowerCase();
+        return hay.includes(q);
+      };
+      const fVacs = vacs.filter(matchReq);
+      const fOts = ots.filter(matchReq);
+      const fMs = msList.filter(matchReq);
+      const fUnacks = unacks.filter(matchReq);
+
+      $('pendVacCount').textContent = `${fVacs.length} รายการ`;
+      $('pendOtCount').textContent = `${fOts.length} รายการ`;
+      if ($('pendMissedCount')) $('pendMissedCount').textContent = `${fMs.length} รายการ`;
+      $('unackCount').textContent = `${fUnacks.length} รายการ`;
+
+      const ackable = fUnacks.filter(l => l.leave_type !== 'ลาป่วย');
+      const bulkBtn = $('btnBulkAckLeaves');
+      if (bulkBtn) {
+        bulkBtn.classList.toggle('hidden', ackable.length === 0);
+        bulkBtn.disabled = STATE.locked;
+        bulkBtn.title = STATE.locked ? 'งวดนี้ถูกล็อกแล้ว' : 'รับทราบใบลากิจ/ลาอบรมทั้งหมดในรายการนี้';
+        bulkBtn.textContent = `✅ รับทราบทั้งหมด (${ackable.length})`;
+      }
+
+      $('pendingVacations').innerHTML = fVacs.length ? fVacs.map(l => leaveCard(l, 'DECIDE')).join('') : emptyState('✨', q ? 'ไม่พบใบลาพักร้อนที่ตรงกับคำค้น' : 'ไม่มีใบลาพักร้อนค้างอนุมัติ');
+      $('pendingOts').innerHTML = fOts.length ? fOts.map(o => otCard(o, true)).join('') : emptyState('✨', q ? 'ไม่พบคำขอโอทีที่ตรงกับคำค้น' : 'ไม่มีคำขอโอทีค้างอนุมัติ');
+      if ($('pendingMissedScans')) $('pendingMissedScans').innerHTML = fMs.length ? fMs.map(m => missedScanCard(m)).join('') : emptyState('✨', q ? 'ไม่พบคำขอแจ้งลืมสแกนที่ตรงกับคำค้น' : 'ไม่มีคำขอแจ้งลืมสแกนค้างอนุมัติ');
+      $('unackLeaves').innerHTML = fUnacks.length ? fUnacks.map(l => leaveCard(l, 'ACK')).join('') : emptyState('✨', q ? 'ไม่พบใบลาค้างรับทราบที่ตรงกับคำค้น' : 'ไม่มีใบลาค้างรับทราบ');
 
       const pList = [
-        ...(processedLeaves || []).map(l => ({ kind: 'leave', d: l.start_date, l })),
-        ...(processedOTs || []).map(o => ({ kind: 'ot', d: o.ot_date, o }))
+        ...(processedLeaves || []).filter(matchReq).map(l => ({ kind: 'leave', d: l.start_date, l })),
+        ...(processedOTs || []).filter(matchReq).map(o => ({ kind: 'ot', d: o.ot_date, o }))
       ].sort((a, b) => String(b.d).localeCompare(String(a.d)));
       const pCntEl = $('processedReqCount');
       const pWrap = $('processedRequests');
@@ -2731,8 +2837,33 @@
       if (pWrap) {
         pWrap.innerHTML = pList.length
           ? pList.map(it => it.kind === 'leave' ? leaveCard(it.l, 'NONE') : otCard(it.o, false)).join('')
-          : emptyState('🗂️', 'ยังไม่มีใบลาหรือโอทีที่ดำเนินการแล้วในเดือนนี้');
+          : emptyState('🗂️', q ? 'ไม่พบรายการที่ตรงกับคำค้น' : 'ยังไม่มีใบลาหรือโอทีที่ดำเนินการแล้วในเดือนนี้');
       }
+    }
+
+    async function bulkAckAllLeaves() {
+      if (STATE.locked) { toast('งวดนี้ถูกล็อกแล้วครับ', 'error'); return; }
+      const unacks = (INIT_CACHE && INIT_CACHE.unackLeaves) || [];
+      const q = PENDING_SEARCH.trim().toLowerCase();
+      const ackable = unacks.filter(l => {
+        if (l.leave_type === 'ลาป่วย') return false;
+        if (!q) return true;
+        return `${l.name || ''} ${l.nickname || ''} ${l.leave_type || ''} ${l.reason || ''}`.toLowerCase().includes(q);
+      });
+      const ids = ackable.map(l => l.request_id || l.leave_id || l.id).filter(Boolean);
+      if (!ids.length) { toast('ไม่มีใบลากิจ/ลาอบรมที่รอรับทราบครับ', 'info'); return; }
+      const ok = await modal({
+        title: `✅ รับทราบใบลาทั้งหมด (${ids.length} รายการ)?`,
+        body: `ระบบจะกดรับทราบใบลากิจ/ลาอบรมจำนวน ${ids.length} รายการ และส่ง LINE แจ้งพนักงานทั้งหมดพร้อมกัน (ใบลาป่วยยังคงต้องกดพิจารณาสิทธิ์แยกทีละรายการครับ)`,
+        confirmText: `✅ ยืนยันรับทราบ (${ids.length})`
+      });
+      if (!ok) return;
+      try {
+        const res = await call('adminBulkAcknowledgeLeaves', ids);
+        toast(`รับทราบเรียบร้อย ${res.okCount || ids.length} รายการ` + (res.skippedCount ? ` (ข้าม ${res.skippedCount} รายการ)` : ''), 'success');
+        invalidateTabCache($('monthPicker').value, ['matrix', 'person', 'payroll']);
+        loadInit();
+      } catch (err) { toast(err.message, 'error'); }
     }
 
     async function adminCancelItem(kind, requestId, label) {
@@ -3176,7 +3307,7 @@
         <div class="pay-split">
           <div class="pay-list-pane"><div class="pay-list-inner">
             <div class="pay-list-search">
-              <input id="paySearchInput" class="input" style="padding:8px 10px; font-size:13px;" placeholder="🔍 ค้นหาชื่อ / ชื่อเล่น / รหัส..." value="${esc(PAYROLL_SEARCH)}" oninput="PAYROLL_SEARCH=this.value; renderPayrollListOnly()" />
+              <input id="paySearchInput" class="input" style="padding:8px 10px; font-size:13px;" placeholder="🔍 ค้นหาชื่อ / ชื่อเล่น / รหัส..." value="${esc(PAYROLL_SEARCH)}" oninput="onPayrollSearchInput(this.value)" />
             </div>
             <div id="payListScroll" class="pay-list-scroll"></div>
           </div></div>
@@ -3550,19 +3681,23 @@
       return matched ? matched.employee_id : e.code;
     }
 
+    let _prefetchTsTimer = null;
     function prefetchPayrollTimesheet(e) {
       if (!e) return;
-      const empId = resolvePayrollEmpId(e);
-      const ym = $('monthPicker').value;
-      const key = empId + '|' + ym;
-      if (PAYROLL_TS_CACHE[key]) return;
-      // เก็บ Promise ไว้เลย ถ้าผู้ใช้คลิกก่อนโหลดเสร็จจะรอ Promise เดิม ไม่ยิงซ้ำ
-      PAYROLL_TS_CACHE[key] = new Promise((resolve, reject) => {
-        google.script.run
-          .withSuccessHandler(res => { PAYROLL_TS_CACHE[key] = res; resolve(res); })
-          .withFailureHandler(err => { delete PAYROLL_TS_CACHE[key]; reject(err); })
-          .adminGetIndividualTimesheet(SECRET, empId, ym);
-      });
+      if (_prefetchTsTimer) clearTimeout(_prefetchTsTimer);
+      _prefetchTsTimer = setTimeout(() => {
+        const empId = resolvePayrollEmpId(e);
+        const ym = $('monthPicker').value;
+        const key = empId + '|' + ym;
+        if (PAYROLL_TS_CACHE[key]) return;
+        // เก็บ Promise ไว้เลย ถ้าผู้ใช้คลิกก่อนโหลดเสร็จจะรอ Promise เดิม ไม่ยิงซ้ำ
+        PAYROLL_TS_CACHE[key] = new Promise((resolve, reject) => {
+          google.script.run
+            .withSuccessHandler(res => { PAYROLL_TS_CACHE[key] = res; resolve(res); })
+            .withFailureHandler(err => { delete PAYROLL_TS_CACHE[key]; reject(err); })
+            .adminGetIndividualTimesheet(SECRET, empId, ym);
+        });
+      }, 300);
     }
 
     async function showPayrollTimeDetail(kind) {
@@ -5831,7 +5966,7 @@
         <div class="pay-split">
           <div class="pay-list-pane"><div class="pay-list-inner">
             <div class="pay-list-search" style="display:grid; gap:6px;">
-              <input class="input" style="padding:7px 10px; font-size:13px;" placeholder="🔍 ค้นหาชื่อ / รหัส / แผนก..." value="${esc(EMP_DIR_SEARCH)}" oninput="EMP_DIR_SEARCH=this.value; renderEmpDirList()" />
+              <input class="input" style="padding:7px 10px; font-size:13px;" placeholder="🔍 ค้นหาชื่อ / รหัส / แผนก..." value="${esc(EMP_DIR_SEARCH)}" oninput="onEmpDirSearchInput(this.value)" />
               <select class="select" style="padding:6px 10px; font-size:12.5px;" onchange="EMP_DIR_STATUS=this.value; renderEmpDirList()">
                 <option value="ACTIVE" ${EMP_DIR_STATUS==='ACTIVE'?'selected':''}>เฉพาะพนักงาน ACTIVE</option>
                 <option value="ALL" ${EMP_DIR_STATUS==='ALL'?'selected':''}>ทั้งหมด (ACTIVE + INACTIVE)</option>
@@ -5933,7 +6068,7 @@
             <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
               <div><label class="card-sub">รหัสพนักงาน (code)</label><input id="efCode" class="input" value="${esc(e.code)}" placeholder="เช่น 0102030" /></div>
               <div><label class="card-sub">คำนำหน้าชื่อ</label><select id="efTitle" class="select"><option value="">-</option><option value="นาย" ${e.title==='นาย'?'selected':''}>นาย</option><option value="นาง" ${e.title==='นาง'?'selected':''}>นาง</option><option value="นางสาว" ${e.title==='นางสาว'?'selected':''}>นางสาว</option></select></div>
-              <div style="grid-column:span 2;"><label class="card-sub">ชื่อ-นามสกุล *</label><input id="efName" class="input" value="${esc(e.name)}" placeholder="ชื่อ นามสกุล" /></div>
+              <div class="span-2-lg"><label class="card-sub">ชื่อ-นามสกุล *</label><input id="efName" class="input" value="${esc(e.name)}" placeholder="ชื่อ นามสกุล" /></div>
               <div><label class="card-sub">ชื่อเล่น</label><input id="efNick" class="input" value="${esc(e.nickname)}" /></div>
               <div><label class="card-sub">แผนก</label><input id="efDept" class="input" value="${esc(e.department)}" placeholder="พนักงานขาย / ผลิตและจัดส่ง" /></div>
               <div><label class="card-sub">ตำแหน่ง</label><input id="efPos" class="input" value="${esc(e.position)}" /></div>
@@ -5948,7 +6083,7 @@
               <div><label class="card-sub">สถานะ</label><select id="efStatus" class="select"><option value="ACTIVE" ${String(e.status).toUpperCase()==='ACTIVE'?'selected':''}>ACTIVE</option><option value="INACTIVE" ${String(e.status).toUpperCase()==='INACTIVE'?'selected':''}>INACTIVE</option></select></div>
               <div><label class="card-sub">Employee ID ${isEdit ? '' : '(ว่าง = อัตโนมัติ)'}</label><input id="efId" class="input" value="${esc(e.employee_id)}" ${isEdit ? 'disabled' : ''} /></div>
               <div><label class="card-sub">รหัสหัวหน้า</label><input id="efSup" class="input" value="${esc(e.supervisor_id)}" /></div>
-              <div style="grid-column:span 2;"><label class="card-sub">LINE User ID</label><input id="efLine" class="input mono" value="${esc(e.line_user_id)}" placeholder="U..." /></div>
+              <div class="span-2-lg"><label class="card-sub">LINE User ID</label><input id="efLine" class="input mono" value="${esc(e.line_user_id)}" placeholder="U..." /></div>
               <label style="grid-column:1 / -1; display:flex; align-items:center; gap:9px; padding:9px 12px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; cursor:pointer; font-size:13px; font-weight:600; color:#1e3a8a;">
                 <input id="efSkipScan" type="checkbox" ${e.skip_scan ? 'checked' : ''} style="width:17px; height:17px; flex-shrink:0;" />
                 <span>ไม่ต้องสแกนนิ้ว (นับเวลาทำงาน 08:00–17:00 ครบ 8 ชม. อัตโนมัติทุกวันทำงาน)</span>

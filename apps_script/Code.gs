@@ -228,6 +228,11 @@ function adminAcknowledgeLeave(adminSecret, requestId) {
   return withScriptLock(() => acknowledgeLeave(requestId, 'ADMIN'));
 }
 
+function adminBulkAcknowledgeLeaves(adminSecret, requestIds) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => bulkAcknowledgeLeaves(requestIds, 'ADMIN'));
+}
+
 function adminDecideSickLeave(adminSecret, requestId, allowBenefit, note) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => decideSickLeaveBenefit(requestId, !!allowBenefit, 'ADMIN', note));
@@ -241,6 +246,11 @@ function adminGetIndividualTimesheet(adminSecret, employeeId, yearMonth) {
 function adminGetMonthlyMatrix(adminSecret, yearMonth) {
   verifyAdminSecret(adminSecret);
   return getMonthlyMatrix(yearMonth);
+}
+
+function adminGetMatrixDayAudit(adminSecret, employeeId, workDate) {
+  verifyAdminSecret(adminSecret);
+  return getMatrixDayAudit(employeeId, workDate);
 }
 
 function adminCorrectAttendance(adminSecret, workDate, employeeId, firstIn, lastOut, adminNote, reason) {

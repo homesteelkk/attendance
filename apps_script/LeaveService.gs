@@ -691,6 +691,102 @@ function acknowledgeLeave(requestId, actorId) {
 }
 
 /**
+ * รับทราบใบลาหลายรายการพร้อมกันในครั้งเดียว (Batch update + Audit Log + Batch LINE Push)
+ */
+function bulkAcknowledgeLeaves(requestIds, actor) {
+  const ids = Array.isArray(requestIds)
+    ? Array.from(new Set(requestIds.map(id => String(id || '').trim()).filter(Boolean)))
+    : [];
+  if (!ids.length) return { okCount: 0, skippedCount: 0 };
+
+  const actorId = actor || 'ADMIN';
+  const { sheet, headers, rows } = repoReadAll(SHEETS.LEAVE);
+  if (!sheet || !rows.length) return { okCount: 0, skippedCount: ids.length };
+
+  const byId = {};
+  rows.forEach(r => { byId[String(r.request_id || '')] = r; });
+
+  const tsNow = nowStr();
+  const validItems = [];
+  let skippedCount = 0;
+  let lastLockError = null;
+
+  ids.forEach(reqId => {
+    const target = byId[reqId];
+    if (!target) { skippedCount++; return; }
+    const stUp = String(target.status || '').toUpperCase();
+    if (['RECORDED', 'WAITING_MEDICAL_CERT'].indexOf(stUp) === -1 || target.approved_at) {
+      skippedCount++;
+      return;
+    }
+    try {
+      assertLeavePeriodEditable(target.start_date, target.end_date);
+    } catch (e) {
+      lastLockError = e;
+      skippedCount++;
+      return;
+    }
+    const newStatus = stUp === 'RECORDED' ? 'ACKNOWLEDGED' : target.status;
+    validItems.push({ target: target, newStatus: newStatus });
+  });
+
+  if (!validItems.length) {
+    if (lastLockError) throw lastLockError;
+    return { okCount: 0, skippedCount: skippedCount };
+  }
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = headers.length;
+  const statusIdx = headers.indexOf('status');
+  const approverIdx = headers.indexOf('approver_id');
+  const approvedAtIdx = headers.indexOf('approved_at');
+
+  if (lastRow > 1 && lastCol > 0) {
+    const values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    validItems.forEach(item => {
+      const rIdx = item.target._rowIndex - 2;
+      if (rIdx >= 0 && rIdx < values.length) {
+        if (approverIdx !== -1) values[rIdx][approverIdx] = actorId;
+        if (approvedAtIdx !== -1) values[rIdx][approvedAtIdx] = tsNow;
+        if (statusIdx !== -1) values[rIdx][statusIdx] = item.newStatus;
+      }
+    });
+    repoWriteRowsAt(sheet, 2, values);
+  }
+
+  const auditLogs = [];
+  const lineMessages = [];
+  validItems.forEach(item => {
+    const t = item.target;
+    const afterObj = { approver_id: actorId, approved_at: tsNow, status: item.newStatus };
+    auditLogs.push({
+      log_id: generateId('LOG'),
+      timestamp: tsNow,
+      who: actorId,
+      action: 'ACKNOWLEDGE_LEAVE',
+      target_table: SHEETS.LEAVE,
+      target_id: t.request_id,
+      before: JSON.stringify({ status: t.status }),
+      after: JSON.stringify(afterObj),
+      reason: 'รับทราบใบลาแบบกลุ่ม'
+    });
+    const emp = repoFindEmployeeById(t.employee_id);
+    if (emp && emp.line_user_id) {
+      lineMessages.push({
+        to: emp.line_user_id,
+        text: '👍 หัวหน้างานได้รับทราบใบ' + t.leave_type + ' วันที่ ' + formatThaiFullDate(t.start_date) + ' เรียบร้อยแล้วครับ'
+      });
+    }
+    safeRecomputeEmployeeDates(t.employee_id, t.start_date, t.end_date);
+  });
+
+  if (auditLogs.length) repoAppendBulk(SHEETS.AUDIT_LOG, auditLogs);
+  if (lineMessages.length) sendLinePushBatch(lineMessages);
+
+  return { okCount: validItems.length, skippedCount: skippedCount };
+}
+
+/**
  * ยกเลิกใบลา (รองรับทั้งแอดมินยกเลิกหลังอนุมัติ/รับทราบ และพนักงานยกเลิกเองกรณีรออนุมัติหรือวันล่วงหน้า)
  * คืนสิทธิ์วันลาให้อัตโนมัติ (เพราะ getLeaveQuotas ข้าม CANCELLED) และคำนวณ Attendance_Daily วันนั้นใหม่ทันที
  */

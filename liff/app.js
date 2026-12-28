@@ -96,7 +96,7 @@ async function callApi(action, payload = {}) {
 }
 
 /* ================= Init ================= */
-window.addEventListener('load', async () => {
+async function init() {
   const today = todayIso();
   $('leaveStart').value = today;
   $('leaveEnd').value = today;
@@ -124,7 +124,8 @@ window.addEventListener('load', async () => {
   } catch (err) {
     showStatusError(err.message);
   }
-});
+}
+document.addEventListener('DOMContentLoaded', init);
 
 function setLoading(show, title) {
   const el = $('busyOverlay');
@@ -213,6 +214,16 @@ document.addEventListener('click', e => {
     case 'view-cert':
       openAttachmentPreview(d.fileId, d.title || '');
       break;
+    case 'quick-missed': {
+      if (d.date && $('msDate')) $('msDate').value = d.date;
+      if (d.missing) {
+        const msTypeEl = document.querySelector(`input[name="msType"][value="${d.missing}"]`);
+        if (msTypeEl) msTypeEl.checked = true;
+      }
+      onMsTypeChange();
+      switchTab('attendance');
+      break;
+    }
   }
 });
 
@@ -468,25 +479,25 @@ function clearFile(e) {
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = ev => {
-      const img = new Image();
-      img.onload = () => {
-        const max = 1280;
-        let w = img.width, h = img.height;
-        if (w > max || h > max) {
-          if (w > h) { h = Math.round(h * max / w); w = max; } else { w = Math.round(w * max / h); h = max; }
-        }
-        const c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(c.toDataURL('image/jpeg', 0.8));
-      };
-      img.onerror = reject;
-      img.src = ev.target.result;
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const max = 1024;
+      let w = img.width, h = img.height;
+      if (w > max || h > max) {
+        if (w > h) { h = Math.round(h * max / w); w = max; } else { w = Math.round(w * max / h); h = max; }
+      }
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(c.toDataURL('image/jpeg', 0.72));
     };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
+    img.onerror = err => {
+      URL.revokeObjectURL(objUrl);
+      reject(err);
+    };
+    img.src = objUrl;
   });
 }
 
@@ -1003,7 +1014,9 @@ function renderHistory() {
   const f = radioVal('histFilter');
   if (f === 'daily') {
     const daily = ((DATA.attendance && DATA.attendance.daily) || [])
-      .filter(r => String(r.work_date) <= todayIso() || r.first_in || r.last_out);
+      .filter(r => String(r.work_date) <= todayIso() || r.first_in || r.last_out)
+      .slice()
+      .sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)));
     if (!daily.length) {
       $('historyList').innerHTML = '<div class="empty"><i>🕒</i>ยังไม่มีประวัติเวลาเข้า-ออกงานของเดือนนี้ครับ</div>';
       return;
@@ -1055,9 +1068,25 @@ function renderHistory() {
         return `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(l._optimistic ? 'กำลังส่ง...' : (STATUS_TH[l.status] || l.status))}${warn}`;
       }).join('');
       const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(o._optimistic ? 'กำลังส่ง...' : (STATUS_TH[o.status] || o.status))}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${esc(fmtOtDur(r.ot_paid_hours))})` : ''}`).join('');
+      const rawFlags = String(r.flags || '').toUpperCase();
+      const upperDisp = String(dispStatus || '').toUpperCase();
+      const isWorkingDay = upperDisp !== 'OFF' && upperDisp !== 'LEAVE';
+      const needsMissedBtn = isPast && isWorkingDay && (
+        upperDisp === 'ABSENT' ||
+        upperDisp === 'MISSING_SCAN' ||
+        upperDisp === 'ODD_SCAN' ||
+        rawFlags.indexOf('MISSING_SCAN') !== -1 ||
+        rawFlags.indexOf('ODD_SCAN') !== -1 ||
+        !r.first_in ||
+        !r.last_out
+      );
+      const missedBtn = needsMissedBtn
+        ? `<div class="item-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="quick-missed" data-date="${esc(wd)}" data-missing="${!r.first_in && !r.last_out ? 'BOTH' : (!r.first_in ? 'IN' : 'OUT')}">🔔 แจ้งไม่ได้สแกน</button></div>`
+        : '';
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🕒</div><div class="item-body">
         <div class="item-top"><div class="item-title">${esc(thaiDate(wd))}</div><span class="pill pill-${stCls}">${esc(stLabel)}</span></div>
         <div class="item-meta">${scanLine}${lvLines}${otLines}</div>
+        ${missedBtn}
       </div></div>`;
     }).join('');
     return;

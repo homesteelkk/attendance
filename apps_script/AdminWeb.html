@@ -1236,7 +1236,7 @@
           STATE.locked = String(res.period.status).toLowerCase() === 'locked';
           refreshInitFromCache();
           if (STATE.currentTab === 'matrix') {
-            callSilent('adminGetMonthMatrix', ym).then(mx => { if (mySeq === _bgSyncSeq) renderMatrix(mx); }).catch(() => {});
+            callSilent('adminGetMonthlyMatrix', ym).then(mx => { if (mySeq === _bgSyncSeq) { MATRIX_DATA = mx; renderMatrix(); } }).catch(() => {});
           } else if (STATE.currentTab === 'person' && $('empSelect').value) {
             callSilent('adminGetIndividualTimesheet', $('empSelect').value, ym).then(p => { if (mySeq === _bgSyncSeq) renderPerson(p); }).catch(() => {});
           }
@@ -1368,6 +1368,7 @@
       try {
         const res = await call('adminGetInitData', $('monthPicker').value);
         INIT_CACHE = res;
+        if (res && res.sessionToken) SECRET = res.sessionToken;
         sessionStorage.setItem('hs_admin', SECRET);
         $('loginView').classList.add('hidden');
         $('appView').classList.remove('hidden');
@@ -1498,7 +1499,7 @@
           </td>`;
         }).join('');
         const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
-        return `<tr><td class="sticky-col"><a href="#" onclick="openPerson('${esc(r.employee_id)}');return false;" style="color:inherit;text-decoration:none;">${r.no}. ${esc(fullName)}</a></td>${tds}</tr>`;
+        return `<tr><td class="sticky-col"><a href="#" data-act="open-person" data-emp-id="${esc(r.employee_id)}" style="color:inherit;text-decoration:none;">${r.no}. ${esc(fullName)}</a></td>${tds}</tr>`;
       }).join('');
       if (onlyIssues && shownCount === 0) {
         $('matrixWrap').innerHTML = emptyState('🎉', 'ไม่มีใครมีปัญหาในเดือนนี้ (ติ๊ก "แสดงเฉพาะคนที่มีปัญหา" ออกเพื่อดูทุกคน)');
@@ -1776,10 +1777,10 @@
 
       const codes = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
       $('exceptionFilters').innerHTML = [
-        `<button type="button" class="exc-chip ${EXC_FILTER === 'ALL' ? 'active' : ''}" onclick="setExcFilter('ALL')">ทั้งหมด <span class="ec-cnt">${excs.length}</span></button>`,
+        `<button type="button" class="exc-chip ${EXC_FILTER === 'ALL' ? 'active' : ''}" data-act="set-exc-filter" data-code="ALL">ทั้งหมด <span class="ec-cnt">${excs.length}</span></button>`,
         ...codes.map(code => {
           const th = EXC_LABELS[code] ? ` (${EXC_LABELS[code]})` : '';
-          return `<button type="button" class="exc-chip ${EXC_FILTER === code ? 'active' : ''}" onclick="setExcFilter('${esc(code)}')">${esc(EXC_LABELS[code] || code)} <span class="ec-cnt">${counts[code]}</span></button>`;
+          return `<button type="button" class="exc-chip ${EXC_FILTER === code ? 'active' : ''}" data-act="set-exc-filter" data-code="${esc(code)}">${esc(EXC_LABELS[code] || code)} <span class="ec-cnt">${counts[code]}</span></button>`;
         })
       ].join('');
 
@@ -1794,11 +1795,11 @@
             <td><span class="pill ${r.kind === 'MISSED_SCAN' ? 'pill-blue' : 'pill-amber'}">${esc(EXC_LABELS[r.code] || r.code)}</span></td>
             <td class="note">${esc(r.detail)}</td>
             <td style="white-space:nowrap;">
-              ${r.kind === 'MISSED_SCAN' ? `<button class="btn btn-soft-green btn-sm" onclick="approveMissedScan('${esc(r.target_id)}','${esc(r.proposed_in || '')}','${esc(r.proposed_out || '')}',${r.is_offsite ? 'true' : 'false'})">✅ อนุมัติเลย</button>` : ''}
-              ${(r.code === 'ABSENT' || r.code === 'ODD_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="sendSingleAbsentLine('${esc(r.employee_id)}','${esc(r.work_date)}','${esc(r.name)}','${esc(r.code)}','${esc(r.detail)}')">📩 แจ้ง LINE</button>` : ''}
-              ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(r.name)}','${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_in || r.first_in) : r.first_in)}','${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_out || r.last_out) : r.last_out)}','${esc(r.clean_reason || '')}')">✏️ แก้เวลา</button>` : ''}
-              ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT' && r.kind !== 'MISSED_SCAN') ? `<button class="btn btn-soft-green btn-sm" onclick="resolveExc('${esc(r.kind)}','${esc(r.target_id)}','${esc(r.work_date)}','${esc(r.employee_id)}')">✓ ตรวจแล้ว</button>` : ''}
-              <button class="btn btn-ghost btn-sm" onclick="openPerson('${esc(r.employee_id)}')">ดูรายคน</button>
+              ${r.kind === 'MISSED_SCAN' ? `<button class="btn btn-soft-green btn-sm" data-act="approve-missed-scan" data-report-id="${esc(r.target_id)}" data-prop-in="${esc(r.proposed_in || '')}" data-prop-out="${esc(r.proposed_out || '')}" data-is-offsite="${r.is_offsite ? '1' : '0'}">✅ อนุมัติเลย</button>` : ''}
+              ${(r.code === 'ABSENT' || r.code === 'ODD_SCAN') ? `<button class="btn btn-soft-blue btn-sm" data-act="send-single-absent-line" data-emp-id="${esc(r.employee_id)}" data-work-date="${esc(r.work_date)}" data-name="${esc(r.name)}" data-code="${esc(r.code)}" data-detail="${esc(r.detail)}">📩 แจ้ง LINE</button>` : ''}
+              ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" data-act="open-correct-modal" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}" data-name="${esc(r.name)}" data-first-in="${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_in || r.first_in) : r.first_in)}" data-last-out="${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_out || r.last_out) : r.last_out)}" data-note="${esc(r.clean_reason || '')}">✏️ แก้เวลา</button>` : ''}
+              ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT' && r.kind !== 'MISSED_SCAN') ? `<button class="btn btn-soft-green btn-sm" data-act="resolve-exc" data-kind="${esc(r.kind)}" data-target-id="${esc(r.target_id)}" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}">✓ ตรวจแล้ว</button>` : ''}
+              <button class="btn btn-ghost btn-sm" data-act="open-person" data-emp-id="${esc(r.employee_id)}">ดูรายคน</button>
             </td>
           </tr>`).join('')}</tbody></table></div>`;
     }
@@ -1863,7 +1864,7 @@
       const snap = snapshotInit();
       if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
         INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r =>
-          !(r.kind === kind && String(r.targetId || '') === String(targetId || '') && String(r.work_date || '') === String(workDate || '') && String(r.employee_id || '') === String(empId || ''))
+          !(r.kind === kind && String(r.target_id || r.targetId || '') === String(targetId || '') && String(r.work_date || '') === String(workDate || '') && String(r.employee_id || '') === String(empId || ''))
         );
         refreshInitFromCache();
       }
@@ -1996,7 +1997,7 @@
             <td class="num">${num(r.leave_hours)}</td>
             <td class="num"><b>${r.ot_paid_hours > 0 ? esc(fmtOtDur(r.ot_paid_hours)) : '-'}</b></td>
             <td style="min-width:240px;">${buildDayEvents(r)}</td>
-            <td>${isFutureDay ? '' : `<button class="btn btn-ghost btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(e.name)}','${esc(r.first_in)}','${esc(r.last_out)}','${esc(r.admin_note)}')">✏️ แก้ไข</button>`}</td>
+            <td>${isFutureDay ? '' : `<button class="btn btn-ghost btn-sm" data-act="open-correct-modal" data-work-date="${esc(r.work_date)}" data-emp-id="${esc(r.employee_id)}" data-name="${esc(e.name)}" data-first-in="${esc(r.first_in)}" data-last-out="${esc(r.last_out)}" data-note="${esc(r.admin_note)}">✏️ แก้ไข</button>`}</td>
           </tr>`;
         }).join('')}</tbody></table></div>` : emptyState('📭', 'ยังไม่มีข้อมูลรายวันของเดือนนี้');
 
@@ -2335,12 +2336,12 @@
           );
           refreshInitFromCache();
         }
-        if (PERSON_DATA && PERSON_DATA.employee && String(PERSON_DATA.employee.employee_id) === String(empId) && Array.isArray(PERSON_DATA.days)) {
-          const dayObj = PERSON_DATA.days.find(d => d.work_date === workDate);
+        if (PERSON_DATA && PERSON_DATA.employee && String(PERSON_DATA.employee.employee_id) === String(empId) && Array.isArray(PERSON_DATA.daily)) {
+          const dayObj = PERSON_DATA.daily.find(d => d.work_date === workDate);
           if (dayObj) {
             if (inVal) dayObj.first_in = inVal;
             if (outVal) dayObj.last_out = outVal;
-            dayObj.status = 'EDITED';
+            dayObj.status = 'CORRECTED';
             renderPerson(PERSON_DATA);
           }
         }
@@ -2385,15 +2386,15 @@
       let actionBtns = '';
       const stUp = String(l.status || '').toUpperCase();
       if (mode === 'DECIDE') {
-        actionBtns = `<button class="btn btn-soft-red btn-sm" onclick="decide('LEAVE','${esc(l.request_id)}',false)">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" onclick="decide('LEAVE','${esc(l.request_id)}',true)">✓ อนุมัติ</button>`;
+        actionBtns = `<button class="btn btn-soft-red btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="0">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="1">✓ อนุมัติ</button>`;
       } else if (mode === 'ACK') {
         if (l.leave_type === 'ลาป่วย') {
-          actionBtns = `<button class="btn btn-soft-red btn-sm" onclick="decideSick('${esc(l.request_id)}',false)">รับทราบ (ไม่อนุมัติใช้สิทธิ์)</button><button class="btn btn-success btn-sm" onclick="decideSick('${esc(l.request_id)}',true)">✓ รับทราบ (อนุมัติใช้สิทธิ์ได้)</button>`;
+          actionBtns = `<button class="btn btn-soft-red btn-sm" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="0">รับทราบ (ไม่อนุมัติใช้สิทธิ์)</button><button class="btn btn-success btn-sm" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="1">✓ รับทราบ (อนุมัติใช้สิทธิ์ได้)</button>`;
         } else {
-          actionBtns = `<button class="btn btn-soft-blue btn-sm" onclick="ackLeave('${esc(l.request_id)}')">👍 รับทราบ</button>`;
+          actionBtns = `<button class="btn btn-soft-blue btn-sm" data-act="ack-leave" data-id="${esc(l.request_id)}">👍 รับทราบ</button>`;
         }
       } else if (!STATE.locked && stUp !== 'REJECTED' && stUp !== 'CANCELLED') {
-        actionBtns = `<button class="btn btn-soft-red btn-sm" onclick="adminCancelItem('LEAVE','${esc(l.request_id)}','${esc(l.name)} • ${esc(l.leave_type)} (${esc(dText)})')">↩️ ยกเลิก</button>`;
+        actionBtns = `<button class="btn btn-soft-red btn-sm" data-act="admin-cancel-item" data-kind="LEAVE" data-id="${esc(l.request_id)}" data-label="${esc(l.name)} • ${esc(l.leave_type)} (${esc(dText)})">↩️ ยกเลิก</button>`;
       }
       const stPillCls = stUp === 'CANCELLED' || stUp === 'REJECTED' || stUp === 'ACKNOWLEDGED_UNPAID'
         ? 'pill-red'
@@ -2411,7 +2412,7 @@
           ${extraHtml}
         </div>
         <div class="req-actions">
-          ${l.attachment_file_id ? `<button class="btn btn-ghost btn-sm" onclick="viewAttachment('${esc(l.attachment_file_id)}')">📎 ดูรูป</button>` : ''}
+          ${l.attachment_file_id ? `<button class="btn btn-ghost btn-sm" data-act="view-attachment" data-file-id="${esc(l.attachment_file_id)}">📎 ดูรูป</button>` : ''}
           ${actionBtns}
         </div>
       </div>`;
@@ -2442,8 +2443,8 @@
           ${scanHtml}
         </div>
         <div class="req-actions">
-          ${canDecide ? `<button class="btn btn-soft-red btn-sm" onclick="decide('OT','${esc(o.request_id)}',false)">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" onclick="openApproveOtModal('${esc(o.request_id)}','${esc(o.name)}','${esc(o.ot_date)}','${esc(o.requested_start)}','${esc(o.requested_end)}','${esc(o.actual_first_in || '')}','${esc(o.actual_last_out || '')}')">✓ อนุมัติ / แก้เวลา</button>` : ''}
-          ${canCancelOt ? `<button class="btn btn-soft-red btn-sm" onclick="adminCancelItem('OT','${esc(o.request_id)}','${esc(o.name)} • โอทีวันที่ ${esc(shortDate(o.ot_date))}')">↩️ ยกเลิก</button>` : ''}
+          ${canDecide ? `<button class="btn btn-soft-red btn-sm" data-act="decide" data-type="OT" data-id="${esc(o.request_id)}" data-approved="0">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" data-act="open-approve-ot-modal" data-id="${esc(o.request_id)}" data-name="${esc(o.name)}" data-ot-date="${esc(o.ot_date)}" data-req-start="${esc(o.requested_start)}" data-req-end="${esc(o.requested_end)}" data-scan-in="${esc(o.actual_first_in || '')}" data-scan-out="${esc(o.actual_last_out || '')}">✓ อนุมัติ / แก้เวลา</button>` : ''}
+          ${canCancelOt ? `<button class="btn btn-soft-red btn-sm" data-act="admin-cancel-item" data-kind="OT" data-id="${esc(o.request_id)}" data-label="${esc(o.name)} • โอทีวันที่ ${esc(shortDate(o.ot_date))}">↩️ ยกเลิก</button>` : ''}
         </div>
       </div>`;
     }
@@ -2480,14 +2481,14 @@
         const snap = snapshotInit();
         root.innerHTML = '';
         if (INIT_CACHE) {
-          const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.ot_id || o.id) === String(id));
+          const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.request_id || o.ot_id || o.id) === String(id));
           if (idx >= 0) {
             const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: 'APPROVED', skip_scan_cap: opts.skip_scan_cap });
             INIT_CACHE.pendingOTs.splice(idx, 1);
             INIT_CACHE.processedOTs = [item, ...(INIT_CACHE.processedOTs || [])];
           }
           if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.targetId || '') === String(id)));
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.target_id || r.targetId || '') === String(id)));
           }
           refreshInitFromCache();
         }
@@ -2523,9 +2524,9 @@
           <div class="req-meta"><span>💬 เหตุผล: <b>${esc(m.reason || '-')}</b></span></div>
         </div>
         <div class="req-actions">
-          <button class="btn btn-success btn-sm" onclick="approveMissedScan('${esc(m.report_id)}','${esc(m.proposed_in)}','${esc(m.proposed_out)}',${m.is_offsite ? 'true' : 'false'})">✅ อนุมัติ & แก้เวลาให้เลย</button>
-          <button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(m.work_date)}','${esc(m.employee_id)}','${esc(m.name)}','${esc(m.proposed_in)}','${esc(m.proposed_out)}','${esc(noteForModal)}')">✏️ ปรับเวลาก่อนอนุมัติ</button>
-          <button class="btn btn-soft-red btn-sm" onclick="rejectMissedScan('${esc(m.report_id)}')">✕ ไม่อนุมัติ</button>
+          <button class="btn btn-success btn-sm" data-act="approve-missed-scan" data-report-id="${esc(m.report_id)}" data-prop-in="${esc(m.proposed_in)}" data-prop-out="${esc(m.proposed_out)}" data-is-offsite="${m.is_offsite ? '1' : '0'}">✅ อนุมัติ & แก้เวลาให้เลย</button>
+          <button class="btn btn-soft-blue btn-sm" data-act="open-correct-modal" data-work-date="${esc(m.work_date)}" data-emp-id="${esc(m.employee_id)}" data-name="${esc(m.name)}" data-first-in="${esc(m.proposed_in)}" data-last-out="${esc(m.proposed_out)}" data-note="${esc(noteForModal)}">✏️ ปรับเวลาก่อนอนุมัติ</button>
+          <button class="btn btn-soft-red btn-sm" data-act="reject-missed-scan" data-report-id="${esc(m.report_id)}">✕ ไม่อนุมัติ</button>
         </div>
       </div>`;
     }
@@ -2541,7 +2542,7 @@
       if (INIT_CACHE) {
         INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
         if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.targetId || '') !== String(reportId));
+          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.target_id || r.targetId || '') !== String(reportId));
         }
         refreshInitFromCache();
       }
@@ -2569,7 +2570,7 @@
       if (INIT_CACHE) {
         INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
         if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.targetId || '') !== String(reportId));
+          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.target_id || r.targetId || '') !== String(reportId));
         }
         refreshInitFromCache();
       }
@@ -2623,9 +2624,9 @@
       const snap = snapshotInit();
       if (INIT_CACHE) {
         if (kind === 'OT') {
-          INIT_CACHE.processedOTs = (INIT_CACHE.processedOTs || []).filter(o => String(o.ot_id || o.id) !== String(requestId));
+          INIT_CACHE.processedOTs = (INIT_CACHE.processedOTs || []).filter(o => String(o.request_id || o.ot_id || o.id) !== String(requestId));
         } else {
-          INIT_CACHE.processedLeaves = (INIT_CACHE.processedLeaves || []).filter(l => String(l.leave_id || l.id) !== String(requestId));
+          INIT_CACHE.processedLeaves = (INIT_CACHE.processedLeaves || []).filter(l => String(l.request_id || l.leave_id || l.id) !== String(requestId));
         }
         refreshInitFromCache();
       }
@@ -2679,24 +2680,24 @@
       const snap = snapshotInit();
       if (INIT_CACHE) {
         if (type === 'LEAVE') {
-          const idx = (INIT_CACHE.pendingVacations || []).findIndex(l => String(l.leave_id || l.id) === String(id));
+          const idx = (INIT_CACHE.pendingVacations || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
           if (idx >= 0) {
             const item = Object.assign({}, INIT_CACHE.pendingVacations[idx], { status: approved ? 'APPROVED' : 'REJECTED' });
             INIT_CACHE.pendingVacations.splice(idx, 1);
             INIT_CACHE.processedLeaves = [item, ...(INIT_CACHE.processedLeaves || [])];
           }
           if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_VACATION' && String(r.targetId || '') === String(id)));
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_VACATION' && String(r.target_id || r.targetId || '') === String(id)));
           }
         } else if (type === 'OT') {
-          const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.ot_id || o.id) === String(id));
+          const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.request_id || o.ot_id || o.id) === String(id));
           if (idx >= 0) {
             const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: approved ? 'APPROVED' : 'REJECTED' });
             INIT_CACHE.pendingOTs.splice(idx, 1);
             INIT_CACHE.processedOTs = [item, ...(INIT_CACHE.processedOTs || [])];
           }
           if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.targetId || '') === String(id)));
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.target_id || r.targetId || '') === String(id)));
           }
         }
         refreshInitFromCache();
@@ -2714,7 +2715,7 @@
     async function ackLeave(id) {
       const snap = snapshotInit();
       if (INIT_CACHE) {
-        const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.leave_id || l.id) === String(id));
+        const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
         if (idx >= 0) {
           const item = Object.assign({}, INIT_CACHE.unackLeaves[idx], { acknowledged: true, status: 'ACKNOWLEDGED' });
           INIT_CACHE.unackLeaves.splice(idx, 1);
@@ -2740,7 +2741,7 @@
       }
       const snap = snapshotInit();
       if (INIT_CACHE) {
-        const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.leave_id || l.id) === String(id));
+        const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
         if (idx >= 0) {
           const item = Object.assign({}, INIT_CACHE.unackLeaves[idx], { status: allowBenefit ? 'APPROVED' : 'REJECTED', benefit_granted: allowBenefit });
           INIT_CACHE.unackLeaves.splice(idx, 1);
@@ -3792,8 +3793,8 @@
             <td><b>${esc(thaiFullDate(h.holiday_date))}</b></td>
             <td>${esc(h.holiday_name)}</td>
             <td style="text-align:right; white-space:nowrap;">
-              <button class="btn btn-soft-blue btn-sm" onclick="openEditHolidayModal('${esc(h.holiday_date)}','${esc(h.holiday_name)}')">✏️ แก้ไข</button>
-              <button class="btn btn-danger btn-sm" onclick="confirmDeleteHoliday('${esc(h.holiday_date)}','${esc(h.holiday_name)}')">🗑️ ลบ</button>
+              <button class="btn btn-soft-blue btn-sm" data-act="open-edit-holiday" data-date="${esc(h.holiday_date)}" data-name="${esc(h.holiday_name)}">✏️ แก้ไข</button>
+              <button class="btn btn-danger btn-sm" data-act="confirm-delete-holiday" data-date="${esc(h.holiday_date)}" data-name="${esc(h.holiday_name)}">🗑️ ลบ</button>
             </td>
           </tr>`).join('')}</tbody></table></div>`;
     }
@@ -3969,7 +3970,7 @@
       const quickBtns = quick.map(e => {
         const id = String(e.employee_id);
         const on = selectedIds.has(id) ? 'on' : '';
-        return `<button type="button" class="part-toggle ${on}" title="${esc(empCodeLabel(e))}" onclick="toggleSmEmp('${esc(id)}')">${on ? '✓ ' : ''}${esc(e.nickname || e.name)}</button>`;
+        return `<button type="button" class="part-toggle ${on}" title="${esc(empCodeLabel(e))}" data-act="toggle-sm-emp" data-emp-id="${esc(id)}">${on ? '✓ ' : ''}${esc(e.nickname || e.name)}</button>`;
       }).join('');
 
       const otherSelect = others.length ? `<select class="select" style="width:auto; min-width:165px; padding:5px 10px; font-size:13px;" onchange="if(this.value){addSmEmpFromSelect(this.value); this.value='';}">
@@ -4022,7 +4023,7 @@
           <span><b>${esc(p.label)}</b></span>
           <input type="number" min="0" step="0.5" value="${p.amount}" oninput="SM_SELECTED[${idx}].amount=Number(this.value)||0; updateSmShareSum()" />
           <span>บ.</span>
-          <button type="button" class="part-share-rm" title="นำออก" onclick="toggleSmEmp('${esc(p.employee_id)}')">×</button>
+          <button type="button" class="part-share-rm" title="นำออก" data-act="toggle-sm-emp" data-emp-id="${esc(p.employee_id)}">×</button>
         </div>`).join('') + `<span id="smShareSum" class="card-sub" style="align-self:center; margin-left:4px;">รวม: <b>${fmtBaht(sum)}</b> บ.</span>`;
     }
 
@@ -4065,8 +4066,8 @@
           <td class="num">${fmtBaht(r.sales_amount)}</td>
           <td class="num"><b>${fmtBaht(r.amount)}</b></td>
           <td style="text-align:right; white-space:nowrap;">
-            <button class="btn btn-soft-blue btn-sm" onclick="openEditFrameModal('${esc(r.record_id)}')">✏️ แก้ไข</button>
-            <button class="btn btn-danger btn-sm" onclick="confirmDeleteFrame('${esc(r.record_id)}')">🗑️ ลบ</button>
+            <button class="btn btn-soft-blue btn-sm" data-act="open-edit-frame" data-record-id="${esc(r.record_id)}">✏️ แก้ไข</button>
+            <button class="btn btn-danger btn-sm" data-act="confirm-delete-frame" data-record-id="${esc(r.record_id)}">🗑️ ลบ</button>
           </td>
         </tr>`).join('')}</tbody></table></div>` : emptyState('🏗️', 'ยังไม่มีรายการค่าหาโครงในเดือนนี้');
 
@@ -4088,8 +4089,8 @@
           <td class="num"><b>${fmtBaht(r.total_amount)}</b></td>
           <td style="font-size:12.5px;">${esc(r.participants_summary || '-')}</td>
           <td style="text-align:right; white-space:nowrap;">
-            <button class="btn btn-soft-blue btn-sm" onclick="openEditMeasureModal('${esc(r.record_id)}')">✏️ แก้ไข</button>
-            <button class="btn btn-danger btn-sm" onclick="confirmDeleteMeasure('${esc(r.record_id)}')">🗑️ ลบ</button>
+            <button class="btn btn-soft-blue btn-sm" data-act="open-edit-measure" data-record-id="${esc(r.record_id)}">✏️ แก้ไข</button>
+            <button class="btn btn-danger btn-sm" data-act="confirm-delete-measure" data-record-id="${esc(r.record_id)}">🗑️ ลบ</button>
           </td>
         </tr>`).join('')}</tbody></table></div>` : emptyState('📏', 'ยังไม่มีรายการค่าวัดหน้างานในเดือนนี้');
     }
@@ -4251,7 +4252,7 @@
       const quickBtns = quick.map(e => {
         const id = String(e.employee_id);
         const on = ids.has(id) ? 'on' : '';
-        return `<button type="button" class="part-toggle ${on}" title="${esc(empCodeLabel(e))}" onclick="toggleEditSmEmp('${esc(id)}')">${on ? '✓ ' : ''}${esc(e.nickname || e.name)}</button>`;
+        return `<button type="button" class="part-toggle ${on}" title="${esc(empCodeLabel(e))}" data-act="toggle-edit-sm-emp" data-emp-id="${esc(id)}">${on ? '✓ ' : ''}${esc(e.nickname || e.name)}</button>`;
       }).join('');
 
       const otherSelect = others.length ? `<select class="select" style="width:auto; min-width:165px; padding:5px 10px; font-size:13px;" onchange="if(this.value){if(!EDIT_SM_PARTS.some(p=>String(p.employee_id)===this.value))toggleEditSmEmp(this.value); this.value='';}">
@@ -4265,7 +4266,7 @@
           <span><b>${esc(p.label)}</b></span>
           <input type="number" min="0" step="0.5" value="${p.amount}" oninput="EDIT_SM_PARTS[${idx}].amount=Number(this.value)||0" />
           <span>บ.</span>
-          <button type="button" class="part-share-rm" title="นำออก" onclick="toggleEditSmEmp('${esc(p.employee_id)}')">×</button>
+          <button type="button" class="part-share-rm" title="นำออก" data-act="toggle-edit-sm-emp" data-emp-id="${esc(p.employee_id)}">×</button>
         </div>`).join('');
     }
 
@@ -4986,14 +4987,14 @@
       const empRowsHtml = empList.map((e, i) => {
         const nick = e.nickname && e.nickname !== e.name ? ` <span class="card-sub">(${esc(e.nickname)})</span>` : '';
         const resBadge = e.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10.5px; padding:1px 6px;">ลาออกแล้ว</span>';
-        return `<tr style="cursor:pointer; ${e.is_active ? '' : 'background:#fffbeb;'}" onclick="selectPvdDashEmp('${esc(e.norm_code)}')" title="คลิกเพื่อดูรายละเอียดรายเดือนของพนักงานคนนี้">
+        return `<tr style="cursor:pointer; ${e.is_active ? '' : 'background:#fffbeb;'}" data-act="select-pvd-dash-emp" data-norm-code="${esc(e.norm_code)}" title="คลิกเพื่อดูรายละเอียดรายเดือนของพนักงานคนนี้">
           <td>${i + 1}</td>
           <td><b>${esc(e.name)}</b>${nick}${resBadge}<div class="card-sub mono">${esc(e.code)} • ${esc(e.firstYm)} ถึง ${esc(e.lastYm)}</div></td>
           <td class="num mono">${e.months} เดือน</td>
           <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(e.emp)}</td>
           <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(e.co)}</td>
           <td class="num mono" style="font-weight:700; color:#166534;">${fmtBaht(e.total)}</td>
-          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); selectPvdDashEmp('${esc(e.norm_code)}')">ดูรายเดือน ›</button></td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" data-act="select-pvd-dash-emp" data-norm-code="${esc(e.norm_code)}">ดูรายเดือน ›</button></td>
         </tr>`;
       }).join('');
 
@@ -5007,7 +5008,7 @@
             const resTag = it.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10px; padding:0 5px;">ลาออกแล้ว</span>';
             return `<tr>
               <td style="padding:5px 10px;">
-                <a href="javascript:void(0)" onclick="selectPvdDashEmp('${esc(it.norm_code)}')" style="color:#1e3a8a; font-weight:600; text-decoration:none;">${esc(it.name)}${esc(nick)}</a>${resTag}
+                <a href="#" data-act="select-pvd-dash-emp" data-norm-code="${esc(it.norm_code)}" style="color:#1e3a8a; font-weight:600; text-decoration:none;">${esc(it.name)}${esc(nick)}</a>${resTag}
                 <span class="card-sub mono" style="margin-left:4px;">(${esc(it.code)})</span>
               </td>
               <td class="num mono" style="padding:5px 10px; color:var(--red);">${fmtBaht(it.emp_contribution)}</td>
@@ -5032,14 +5033,14 @@
         }
         const isCur = curYm && m.year_month === curYm;
         const curTag = isCur ? ' <span class="pill pill-blue" style="font-size:10.5px; padding:1px 6px;">งวดที่เลือก</span>' : '';
-        return `<tr style="cursor:pointer; ${isOpen || isCur ? 'background:#eff6ff;' : ''} ${isCur ? 'box-shadow:inset 3px 0 0 var(--brand);' : ''}" onclick="togglePvdDashMonth('${esc(m.year_month)}')">
+        return `<tr style="cursor:pointer; ${isOpen || isCur ? 'background:#eff6ff;' : ''} ${isCur ? 'box-shadow:inset 3px 0 0 var(--brand);' : ''}" data-act="toggle-pvd-dash-month" data-ym="${esc(m.year_month)}">
           <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span>${curTag}</td>
           <td class="num mono">${m.installment ? 'งวด ' + m.installment : '-'}</td>
           <td class="num mono">${m.items.length} คน</td>
           <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(m.emp)}</td>
           <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(m.co)}</td>
           <td class="num mono" style="font-weight:700; color:#166534;">${fmtBaht(m.total)}</td>
-          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); togglePvdDashMonth('${esc(m.year_month)}')">${isOpen ? 'ซ่อน ▴' : 'ดูรายคน ▾'}</button></td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" data-act="toggle-pvd-dash-month" data-ym="${esc(m.year_month)}">${isOpen ? 'ซ่อน ▴' : 'ดูรายคน ▾'}</button></td>
         </tr>${detailRow}`;
       }).join('');
 
@@ -5344,14 +5345,14 @@
       const empRowsHtml = empList.map((e, i) => {
         const nick = e.nickname && e.nickname !== e.name ? ` <span class="card-sub">(${esc(e.nickname)})</span>` : '';
         const resBadge = e.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10.5px; padding:1px 6px;">ลาออกแล้ว</span>';
-        return `<tr style="cursor:pointer; ${e.is_active ? '' : 'background:#fffbeb;'}" onclick="selectYtdDashEmp('${esc(e.norm_code)}')" title="คลิกเพื่อดูรายละเอียดรายเดือนของพนักงานคนนี้">
+        return `<tr style="cursor:pointer; ${e.is_active ? '' : 'background:#fffbeb;'}" data-act="select-ytd-dash-emp" data-norm-code="${esc(e.norm_code)}" title="คลิกเพื่อดูรายละเอียดรายเดือนของพนักงานคนนี้">
           <td>${i + 1}</td>
           <td><b>${esc(e.name)}</b>${nick}${resBadge}<div class="card-sub mono">${esc(e.code)} • ${esc(e.firstYm)} ถึง ${esc(e.lastYm)}</div></td>
           <td class="num mono">${e.months} เดือน</td>
           <td class="num mono" style="color:#166534; font-weight:700;">${fmtBaht(e.income)}</td>
           <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(e.tax)}</td>
           <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(e.sso)}</td>
-          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); selectYtdDashEmp('${esc(e.norm_code)}')">ดูรายเดือน ›</button></td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" data-act="select-ytd-dash-emp" data-norm-code="${esc(e.norm_code)}">ดูรายเดือน ›</button></td>
         </tr>`;
       }).join('');
 
@@ -5365,7 +5366,7 @@
             const resTag = it.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10px; padding:0 5px;">ลาออกแล้ว</span>';
             return `<tr>
               <td style="padding:5px 10px;">
-                <a href="javascript:void(0)" onclick="selectYtdDashEmp('${esc(it.norm_code)}')" style="color:#1e3a8a; font-weight:600; text-decoration:none;">${esc(it.name)}${esc(nick)}</a>${resTag}
+                <a href="#" data-act="select-ytd-dash-emp" data-norm-code="${esc(it.norm_code)}" style="color:#1e3a8a; font-weight:600; text-decoration:none;">${esc(it.name)}${esc(nick)}</a>${resTag}
                 <span class="card-sub mono" style="margin-left:4px;">(${esc(it.code)})</span>
               </td>
               <td class="num mono" style="padding:5px 10px; color:#166534; font-weight:600;">${fmtBaht(it.income)}</td>
@@ -5390,13 +5391,13 @@
         }
         const isCur = curYm && m.year_month === curYm;
         const curTag = isCur ? ' <span class="pill pill-blue" style="font-size:10.5px; padding:1px 6px;">งวดที่เลือก</span>' : '';
-        return `<tr style="cursor:pointer; ${isOpen || isCur ? 'background:#eff6ff;' : ''} ${isCur ? 'box-shadow:inset 3px 0 0 var(--brand);' : ''}" onclick="toggleYtdDashMonth('${esc(m.year_month)}')">
+        return `<tr style="cursor:pointer; ${isOpen || isCur ? 'background:#eff6ff;' : ''} ${isCur ? 'box-shadow:inset 3px 0 0 var(--brand);' : ''}" data-act="toggle-ytd-dash-month" data-ym="${esc(m.year_month)}">
           <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span>${curTag}</td>
           <td class="num mono">${m.items.length} คน</td>
           <td class="num mono" style="color:#166534; font-weight:700;">${fmtBaht(m.income)}</td>
           <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(m.tax)}</td>
           <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(m.sso)}</td>
-          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); toggleYtdDashMonth('${esc(m.year_month)}')">${isOpen ? 'ซ่อน ▴' : 'ดูรายคน ▾'}</button></td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" data-act="toggle-ytd-dash-month" data-ym="${esc(m.year_month)}">${isOpen ? 'ซ่อน ▴' : 'ดูรายคน ▾'}</button></td>
         </tr>${detailRow}`;
       }).join('');
 
@@ -5545,7 +5546,7 @@
       wrap.innerHTML = list.map((e, i) => {
         const isActive = !EMP_DIR_NEW_MODE && String(e.employee_id) === String(EMP_DIR_SELECTED_ID);
         const isEmpActive = String(e.status).toUpperCase() === 'ACTIVE';
-        return `<div class="pay-item ${isActive ? 'active' : ''}" onclick="selectEmpDir('${esc(e.employee_id)}')">
+        return `<div class="pay-item ${isActive ? 'active' : ''}" data-act="select-emp-dir" data-emp-id="${esc(e.employee_id)}">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <div class="pay-item-name">${i + 1}. ${esc(e.name)}${e.nickname && e.nickname !== e.name ? ` <span class="card-sub">(${esc(e.nickname)})</span>` : ''}</div>
             <span style="width:8px; height:8px; border-radius:50%; background:${isEmpActive ? '#16a34a' : '#94a3b8'}; flex-shrink:0;" title="${esc(e.status)}"></span>
@@ -5592,9 +5593,9 @@
 
       const navHtml = isEdit ? `
         <div style="display:flex; gap:6px; align-items:center;">
-          <button class="btn btn-ghost btn-sm" ${curIdx <= 0 ? 'disabled' : ''} onclick="selectEmpDir('${curIdx > 0 ? esc(list[curIdx - 1].employee_id) : ''}')">‹ ก่อนหน้า</button>
+          <button class="btn btn-ghost btn-sm" ${curIdx <= 0 ? 'disabled' : ''} data-act="select-emp-dir" data-emp-id="${curIdx > 0 ? esc(list[curIdx - 1].employee_id) : ''}">‹ ก่อนหน้า</button>
           <span class="card-sub">${curIdx >= 0 ? (curIdx + 1) + '/' + list.length : ''}</span>
-          <button class="btn btn-ghost btn-sm" ${curIdx < 0 || curIdx >= list.length - 1 ? 'disabled' : ''} onclick="selectEmpDir('${curIdx >= 0 && curIdx < list.length - 1 ? esc(list[curIdx + 1].employee_id) : ''}')">ถัดไป ›</button>
+          <button class="btn btn-ghost btn-sm" ${curIdx < 0 || curIdx >= list.length - 1 ? 'disabled' : ''} data-act="select-emp-dir" data-emp-id="${curIdx >= 0 && curIdx < list.length - 1 ? esc(list[curIdx + 1].employee_id) : ''}">ถัดไป ›</button>
         </div>` : `<button class="btn btn-ghost btn-sm" onclick="EMP_DIR_NEW_MODE=false; renderEmpDirectory()">ยกเลิกการเพิ่มใหม่</button>`;
 
       pane.innerHTML = `
@@ -5870,10 +5871,10 @@
           const disp = r.kind === 'section' ? '' : (r.kind === 'count' ? (v > 0 ? String(Math.round(v)) : '-') : fmtMoney(v));
           if (r.kind === 'section') return `<td class="num mono ${i === selIdx ? 'acc-sel-col' : ''}"></td>`;
           const ymCell = `${yr}-${String(i + 1).padStart(2, '0')}`;
-          return `<td class="num mono acc-cell-click ${i === selIdx ? 'acc-sel-col' : ''}" title="คลิกเพื่อดูที่มาของยอดนี้" onclick="openAccCellModal('${ymCell}','${esc(r.key)}')">${esc(disp)}</td>`;
+          return `<td class="num mono acc-cell-click ${i === selIdx ? 'acc-sel-col' : ''}" title="คลิกเพื่อดูที่มาของยอดนี้" data-act="open-acc-cell" data-ym="${esc(ymCell)}" data-row-key="${esc(r.key)}">${esc(disp)}</td>`;
         }).join('');
         const totDisp = r.kind === 'section' ? '' : (r.kind === 'count' ? (r.total > 0 ? `เฉลี่ย ${r.total}` : '-') : fmtMoney(r.total));
-        const totClick = r.kind === 'section' ? '' : ` title="คลิกเพื่อดูสรุปรายเดือนทั้งปี" onclick="openAccCellModal('YEAR:${yr}','${esc(r.key)}')"`;
+        const totClick = r.kind === 'section' ? '' : ` title="คลิกเพื่อดูสรุปรายเดือนทั้งปี" data-act="open-acc-cell" data-ym="YEAR:${esc(yr)}" data-row-key="${esc(r.key)}"`;
         return `<tr class="${rowCls}"><td>${esc(r.label)}</td>${tds}<td class="num mono acc-tot-col ${r.kind === 'section' ? '' : 'acc-cell-click'}"${totClick}>${esc(totDisp)}</td></tr>`;
       }).join('');
 
@@ -6105,6 +6106,100 @@
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && (Date.now() - _lastAutoRefreshAt) > 120000) {
         silentAutoRefresh();
+      }
+    });
+
+    // Delegated click handler for all dynamic data-act elements (eliminates inline onclick DOM XSS)
+    document.addEventListener('click', e => {
+      const el = e.target.closest('[data-act]');
+      if (!el || el.disabled) return;
+      const act = el.dataset.act;
+      const d = el.dataset;
+      switch (act) {
+        case 'open-person':
+          if (el.tagName === 'A') e.preventDefault();
+          openPerson(d.empId);
+          break;
+        case 'set-exc-filter':
+          setExcFilter(d.code);
+          break;
+        case 'approve-missed-scan':
+          approveMissedScan(d.reportId, d.propIn || '', d.propOut || '', d.isOffsite === '1');
+          break;
+        case 'reject-missed-scan':
+          rejectMissedScan(d.reportId);
+          break;
+        case 'send-single-absent-line':
+          sendSingleAbsentLine(d.empId, d.workDate, d.name, d.code, d.detail);
+          break;
+        case 'open-correct-modal':
+          openCorrectModal(d.workDate, d.empId, d.name, d.firstIn || '', d.lastOut || '', d.note || '');
+          break;
+        case 'resolve-exc':
+          resolveExc(d.kind, d.targetId, d.workDate, d.empId);
+          break;
+        case 'decide':
+          decide(d.type, d.id, d.approved === '1');
+          break;
+        case 'decide-sick':
+          decideSick(d.id, d.allow === '1');
+          break;
+        case 'ack-leave':
+          ackLeave(d.id);
+          break;
+        case 'admin-cancel-item':
+          adminCancelItem(d.kind, d.id, d.label);
+          break;
+        case 'view-attachment':
+          viewAttachment(d.fileId);
+          break;
+        case 'open-approve-ot-modal':
+          openApproveOtModal(d.id, d.name, d.otDate, d.reqStart, d.reqEnd, d.scanIn || '', d.scanOut || '');
+          break;
+        case 'open-edit-holiday':
+          openEditHolidayModal(d.date, d.name);
+          break;
+        case 'confirm-delete-holiday':
+          confirmDeleteHoliday(d.date, d.name);
+          break;
+        case 'toggle-sm-emp':
+          toggleSmEmp(d.empId);
+          break;
+        case 'toggle-edit-sm-emp':
+          toggleEditSmEmp(d.empId);
+          break;
+        case 'open-edit-frame':
+          openEditFrameModal(d.recordId);
+          break;
+        case 'confirm-delete-frame':
+          confirmDeleteFrame(d.recordId);
+          break;
+        case 'open-edit-measure':
+          openEditMeasureModal(d.recordId);
+          break;
+        case 'confirm-delete-measure':
+          confirmDeleteMeasure(d.recordId);
+          break;
+        case 'select-pvd-dash-emp':
+          if (el.tagName === 'A') e.preventDefault();
+          selectPvdDashEmp(d.normCode);
+          break;
+        case 'toggle-pvd-dash-month':
+          togglePvdDashMonth(d.ym);
+          break;
+        case 'select-ytd-dash-emp':
+          if (el.tagName === 'A') e.preventDefault();
+          selectYtdDashEmp(d.normCode);
+          break;
+        case 'toggle-ytd-dash-month':
+          toggleYtdDashMonth(d.ym);
+          break;
+        case 'select-emp-dir':
+          if (d.empId) selectEmpDir(d.empId);
+          break;
+        case 'open-acc-cell':
+          openAccCellModal(d.ym, d.rowKey);
+          break;
       }
     });
   </script>

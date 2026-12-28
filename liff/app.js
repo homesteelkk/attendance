@@ -185,7 +185,31 @@ function copyLineUid() {
 
 document.addEventListener('click', e => {
   const btn = e.target.closest('.bottom-nav button[data-tab]');
-  if (btn) switchTab(btn.dataset.tab);
+  if (btn) { switchTab(btn.dataset.tab); return; }
+
+  const actEl = e.target.closest('[data-act]');
+  if (!actEl) return;
+  const d = actEl.dataset;
+  switch (d.act) {
+    case 'cancel-req':
+      cancelMyRequest(d.kind, d.id, d.label);
+      break;
+    case 'upload-cert':
+      triggerUploadLaterCert(d.id);
+      break;
+    case 'decide':
+      decideItem(d.type, d.id, d.approved === '1');
+      break;
+    case 'approve-ot':
+      openApproveOtSheet(d.id, d.name, d.date, d.start, d.end, d.scanIn, d.scanOut);
+      break;
+    case 'decide-sick':
+      decideSickItem(d.id, d.allow === '1');
+      break;
+    case 'ack':
+      ackItem(d.id);
+      break;
+  }
 });
 
 function switchTab(tab) {
@@ -501,6 +525,16 @@ async function submitLeave(e) {
     return;
   }
 
+  const draft = {
+    leaveType: type,
+    sickReasonType: radioVal('sickReasonType'),
+    durationMode: mode,
+    start: start,
+    end: end,
+    hours: LEAVE_HOURS,
+    reason: payload.reason,
+    urgentReason: payload.urgent_reason
+  };
   const tempId = 'OPT_' + Date.now();
   const dayDiff = Math.max(1, Math.round((new Date(end + 'T00:00:00') - new Date(start + 'T00:00:00')) / 86400000) + 1);
   const optItem = {
@@ -522,17 +556,31 @@ async function submitLeave(e) {
   document.querySelector('input[name="histFilter"][value="leave"]').checked = true;
   renderHistory();
   switchTab('history');
-  toast('ส่งใบลาเรียบร้อยแล้ว');
+  toast('กำลังส่งใบลา...');
 
   callApi('liff_submit_leave', payload).then(res => {
     if (res && res.data) {
       DATA.leaves = (DATA.leaves || []).map(l => l.request_id === tempId ? res.data : l);
       renderHistory();
     }
+    toast('ส่งใบลาเรียบร้อยแล้ว');
     loadData();
   }).catch(err => {
     DATA.leaves = (DATA.leaves || []).filter(l => l.request_id !== tempId);
     renderHistory();
+    const ltEl = document.querySelector(`input[name="leaveType"][value="${draft.leaveType}"]`);
+    if (ltEl) ltEl.checked = true;
+    const srEl = document.querySelector(`input[name="sickReasonType"][value="${draft.sickReasonType}"]`);
+    if (srEl) srEl.checked = true;
+    const dmEl = document.querySelector(`input[name="durationMode"][value="${draft.durationMode}"]`);
+    if (dmEl) dmEl.checked = true;
+    LEAVE_HOURS = draft.hours;
+    $('leaveHoursVal').textContent = LEAVE_HOURS;
+    $('leaveStart').value = draft.start;
+    $('leaveEnd').value = draft.end;
+    $('leaveReason').value = draft.reason;
+    $('urgentReason').value = draft.urgentReason;
+    updateLeaveForm();
     toast(err.message || 'ส่งใบลาไม่สำเร็จ', true);
   });
 }
@@ -692,10 +740,23 @@ async function submitOT(e) {
     slots.push({ start_time: s2, end_time: e2 });
   }
 
+  const draft = {
+    otDate,
+    start1: slots[0].start_time,
+    end1: slots[0].end_time,
+    slot2Open: OT_SLOT2_OPEN,
+    start2: OT_SLOT2_OPEN ? slots[1].start_time : ($('otStart2') ? $('otStart2').value : '06:00'),
+    end2: OT_SLOT2_OPEN ? slots[1].end_time : ($('otEnd2') ? $('otEnd2').value : '08:00'),
+    job,
+    reason
+  };
   const prevOts = (DATA.ots || []).slice();
   const optItems = slots.map((sl, idx) => ({
     request_id: `OPT_OT_${Date.now()}_${idx}`,
     ot_date: otDate,
+    requested_start: sl.start_time,
+    requested_end: sl.end_time,
+    requested_hours: calcSlotMins(sl.start_time, sl.end_time) / 60,
     start_time: sl.start_time,
     end_time: sl.end_time,
     job_reference: job,
@@ -710,9 +771,7 @@ async function submitOT(e) {
   document.querySelector('input[name="histFilter"][value="ot"]').checked = true;
   renderHistory();
   switchTab('history');
-  toast(slots.length > 1
-    ? `ส่งคำขอโอทีทั้ง 2 ช่วงเวลา (${slots[0].start_time}–${slots[0].end_time} และ ${slots[1].start_time}–${slots[1].end_time}) เรียบร้อยแล้ว`
-    : 'ส่งคำขอโอทีเรียบร้อยแล้ว');
+  toast('กำลังส่งคำขอโอที...');
 
   (async () => {
     try {
@@ -725,10 +784,22 @@ async function submitOT(e) {
           reason: reason
         });
       }
+      toast(slots.length > 1
+        ? `ส่งคำขอโอทีทั้ง 2 ช่วงเวลา (${slots[0].start_time}–${slots[0].end_time} และ ${slots[1].start_time}–${slots[1].end_time}) เรียบร้อยแล้ว`
+        : 'ส่งคำขอโอทีเรียบร้อยแล้ว');
       loadData();
     } catch (err) {
       DATA.ots = prevOts;
       renderHistory();
+      $('otDate').value = draft.otDate;
+      setTime24Val('otStart', draft.start1);
+      setTime24Val('otEnd', draft.end1);
+      setTime24Val('otStart2', draft.start2);
+      setTime24Val('otEnd2', draft.end2);
+      toggleOtSlot2(draft.slot2Open);
+      $('otJob').value = draft.job;
+      $('otReason').value = draft.reason;
+      updateOtTotal();
       toast(err.message || 'ส่งคำขอโอทีไม่สำเร็จ', true);
     }
   })();
@@ -769,6 +840,14 @@ async function submitMissedScan(e) {
     reason: $('msReason').value.trim()
   };
 
+  const draft = {
+    workDate: payload.work_date,
+    scanType,
+    timeIn,
+    timeOut,
+    isOffsite: payload.is_offsite,
+    reason: payload.reason
+  };
   if (!DATA.attendance) DATA.attendance = { daily: [], missedScans: [] };
   const prevMissed = (DATA.attendance.missedScans || []).slice();
   const optMs = {
@@ -783,13 +862,22 @@ async function submitMissedScan(e) {
   $('msReason').value = '';
   if ($('msOffsite')) $('msOffsite').checked = false;
   renderAttendance();
-  toast('ส่งแจ้งไม่ได้สแกนนิ้วเรียบร้อยแล้ว');
+  toast('กำลังส่งแจ้งไม่ได้สแกนนิ้ว...');
 
   callApi('liff_report_missed_scan', payload).then(() => {
+    toast('ส่งแจ้งไม่ได้สแกนนิ้วเรียบร้อยแล้ว');
     loadData();
   }).catch(err => {
     DATA.attendance.missedScans = prevMissed;
     renderAttendance();
+    $('msDate').value = draft.workDate;
+    const msTypeEl = document.querySelector(`input[name="msType"][value="${draft.scanType}"]`);
+    if (msTypeEl) msTypeEl.checked = true;
+    setTime24Val('msTimeIn', draft.timeIn);
+    setTime24Val('msTimeOut', draft.timeOut);
+    if ($('msOffsite')) $('msOffsite').checked = draft.isOffsite;
+    $('msReason').value = draft.reason;
+    onMsTypeChange();
     toast(err.message || 'ส่งแจ้งไม่สำเร็จ', true);
   });
 }
@@ -803,10 +891,13 @@ function renderAttendance() {
     $('myMissedList').innerHTML = missed.length ? missed.slice(0, 10).map(m => {
       const [stTxt, stCls] = ST_MS[String(m.status || 'OPEN').toUpperCase()] || [m.status, 'PENDING'];
       const tTxt = TYPE_MS[String(m.scan_type || 'IN').toUpperCase()] || m.scan_type;
+      const msPill = m._optimistic
+        ? '<span class="pill" style="background:#e2e8f0;color:#475569;">กำลังส่ง...</span>'
+        : `<span class="pill pill-${stCls}">${esc(stTxt)}</span>`;
       return `<div class="item">
         <div class="item-ico" style="background:var(--amber-soft)">🔔</div>
         <div class="item-body">
-          <div class="item-top"><div class="item-title">${esc(thaiDate(m.work_date))} • ${esc(tTxt)}</div><span class="pill pill-${stCls}">${esc(stTxt)}</span></div>
+          <div class="item-top"><div class="item-title">${esc(thaiDate(m.work_date))} • ${esc(tTxt)}</div>${msPill}</div>
           <div class="item-meta">${m.approx_time ? `เวลา: <b>${esc(m.approx_time)}</b> • ` : ''}${esc(m.reason || '-')}</div>
         </div>
       </div>`;
@@ -886,9 +977,9 @@ function renderHistory() {
           else if (l.leave_type === 'ลากิจ' && fl.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1) warn = ' • <span style="color:#b91c1c; font-weight:600;">เกินโควตา 3 วัน/ปี (ไม่ได้สิทธิ์ลา)</span>';
           else if (lst === 'ACKNOWLEDGED_UNPAID') warn = ' • <span style="color:#b91c1c; font-weight:600;">ไม่ได้สิทธิ์ลา</span>';
         }
-        return `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(STATUS_TH[l.status] || l.status)}${warn}`;
+        return `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(l._optimistic ? 'กำลังส่ง...' : (STATUS_TH[l.status] || l.status))}${warn}`;
       }).join('');
-      const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(STATUS_TH[o.status] || o.status)}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${esc(fmtOtDur(r.ot_paid_hours))})` : ''}`).join('');
+      const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(o._optimistic ? 'กำลังส่ง...' : (STATUS_TH[o.status] || o.status))}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${esc(fmtOtDur(r.ot_paid_hours))})` : ''}`).join('');
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🕒</div><div class="item-body">
         <div class="item-top"><div class="item-title">${esc(thaiDate(wd))}</div><span class="pill pill-${stCls}">${esc(stLabel)}</span></div>
         <div class="item-meta">${scanLine}${lvLines}${otLines}</div>
@@ -906,12 +997,15 @@ function renderHistory() {
     const st = String(x.status || '').toUpperCase();
     const isInactive = st === 'REJECTED' || st === 'CANCELLED';
     if (f === 'ot') {
-      const canSelfCancel = !isInactive && (st === 'PENDING' || String(x.ot_date) > todayIso());
+      const canSelfCancel = !x._optimistic && !isInactive && (st === 'PENDING' || String(x.ot_date) > todayIso());
       const cancelBtn = canSelfCancel
-        ? `<div class="item-actions"><button class="btn btn-soft-red btn-sm" onclick="cancelMyRequest('ot','${esc(x.request_id)}','โอทีวันที่ ${esc(thaiDate(x.ot_date))}')">↩️ ยกเลิกคำขอ</button></div>`
+        ? `<div class="item-actions"><button type="button" class="btn btn-soft-red btn-sm" data-act="cancel-req" data-kind="ot" data-id="${esc(x.request_id)}" data-label="โอทีวันที่ ${esc(thaiDate(x.ot_date))}">↩️ ยกเลิกคำขอ</button></div>`
         : '';
+      const otPill = x._optimistic
+        ? '<span class="pill" style="background:#e2e8f0;color:#475569;">กำลังส่ง...</span>'
+        : `<span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span>`;
       return `<div class="item"><div class="item-ico" style="background:var(--green-soft)">⏰</div><div class="item-body">
-        <div class="item-top"><div class="item-title">โอที ${esc(fmtOtDur(x.requested_hours))}</div><span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span></div>
+        <div class="item-top"><div class="item-title">โอที ${esc(fmtOtDur(x.requested_hours))}</div>${otPill}</div>
         <div class="item-meta">📅 ${esc(thaiDate(x.ot_date))} • ${esc(x.requested_start)}–${esc(x.requested_end)}<br>🔧 ${esc(x.job_reference || '-')}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
         ${cancelBtn}
       </div></div>`;
@@ -925,7 +1019,7 @@ function renderHistory() {
       const deadline = `${ym}-${String(Math.min(28, lastD)).padStart(2, '0')}`;
       needCertBtn = todayIso() > deadline
         ? `<div style="margin-top:6px; font-size:12px; color:#991b1b; font-weight:600;">❌ เลยกำหนดส่งใบรับรองแพทย์ (วันที่ 28) แล้ว — ไม่นับชั่วโมงทำงาน</div>`
-        : `<div class="item-actions"><button class="btn btn-primary btn-sm" onclick="triggerUploadLaterCert('${esc(x.request_id)}')">📎 แนบใบรับรองแพทย์ (ภายใน ${esc(thaiDate(deadline))})</button></div>`;
+        : `<div class="item-actions"><button type="button" class="btn btn-primary btn-sm" data-act="upload-cert" data-id="${esc(x.request_id)}">📎 แนบใบรับรองแพทย์ (ภายใน ${esc(thaiDate(deadline))})</button></div>`;
     }
     const fl = String(x.flags || '');
     let unpaidReason = '';
@@ -940,14 +1034,17 @@ function renderHistory() {
     }
     const pillCls = unpaidReason ? 'REJECTED' : statusClass(x.status);
     const pillTxt = unpaidReason ? 'รับทราบ (ไม่ได้สิทธิ์ลา)' : (STATUS_TH[x.status] || x.status);
+    const lvPill = x._optimistic
+      ? '<span class="pill" style="background:#e2e8f0;color:#475569;">กำลังส่ง...</span>'
+      : `<span class="pill pill-${pillCls}">${esc(pillTxt)}</span>`;
     const unpaidLine = unpaidReason ? `<br><span style="color:#b91c1c; font-weight:600;">⚠️ ${esc(unpaidReason)}</span>` : '';
 
-    const canSelfCancelLeave = !isInactive && (st === 'PENDING' || String(x.start_date) > todayIso());
+    const canSelfCancelLeave = !x._optimistic && !isInactive && (st === 'PENDING' || String(x.start_date) > todayIso());
     const cancelLeaveBtn = canSelfCancelLeave
-      ? `<div class="item-actions"><button class="btn btn-soft-red btn-sm" onclick="cancelMyRequest('leave','${esc(x.request_id)}','${esc(x.leave_type)} วันที่ ${esc(dText)}')">↩️ ยกเลิกใบลา</button></div>`
+      ? `<div class="item-actions"><button type="button" class="btn btn-soft-red btn-sm" data-act="cancel-req" data-kind="leave" data-id="${esc(x.request_id)}" data-label="${esc(x.leave_type)} วันที่ ${esc(dText)}">↩️ ยกเลิกใบลา</button></div>`
       : '';
     return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">📝</div><div class="item-body">
-      <div class="item-top"><div class="item-title">${esc(x.leave_type)} ${esc(leaveDur(x))}</div><span class="pill pill-${pillCls}">${esc(pillTxt)}</span></div>
+      <div class="item-top"><div class="item-title">${esc(x.leave_type)} ${esc(leaveDur(x))}</div>${lvPill}</div>
       <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(x.reason || '-')}${x.attachment_file_id ? '<br>📎 แนบเอกสารแล้ว' : ''}${unpaidLine}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
       ${needCertBtn}${cancelLeaveBtn}
     </div></div>`;
@@ -1038,8 +1135,8 @@ function renderApprovals() {
         ${vacBox}
         ${l.consecutive_alert ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-size:12.5px; font-weight:600;">🚨 ${esc(l.consecutive_alert)}</div>` : ''}
         <div class="item-actions">
-          <button class="btn btn-reject btn-sm" onclick="decideItem('LEAVE','${esc(l.request_id)}',false)">ไม่อนุมัติ</button>
-          <button class="btn btn-approve btn-sm" onclick="decideItem('LEAVE','${esc(l.request_id)}',true)">✓ อนุมัติ</button>
+          <button type="button" class="btn btn-reject btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="0">ไม่อนุมัติ</button>
+          <button type="button" class="btn btn-approve btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="1">✓ อนุมัติ</button>
         </div>
       </div></div>`;
     }).join('');
@@ -1056,8 +1153,8 @@ function renderApprovals() {
         <div class="item-meta">📅 ${esc(thaiDate(o.ot_date))} • ${esc(o.requested_start)}–${esc(o.requested_end)}<br>🔧 ${esc(o.job_reference || '-')}</div>
         ${scanBox}
         <div class="item-actions">
-          <button class="btn btn-reject btn-sm" onclick="decideItem('OT','${esc(o.request_id)}',false)">ไม่อนุมัติ</button>
-          <button class="btn btn-approve btn-sm" onclick="openApproveOtSheet('${esc(o.request_id)}','${esc(dispName)}','${esc(o.ot_date)}','${esc(o.requested_start)}','${esc(o.requested_end)}','${esc(o.actual_first_in || '')}','${esc(o.actual_last_out || '')}')">✓ อนุมัติ / แก้เวลา</button>
+          <button type="button" class="btn btn-reject btn-sm" data-act="decide" data-type="OT" data-id="${esc(o.request_id)}" data-approved="0">ไม่อนุมัติ</button>
+          <button type="button" class="btn btn-approve btn-sm" data-act="approve-ot" data-id="${esc(o.request_id)}" data-name="${esc(dispName)}" data-date="${esc(o.ot_date)}" data-start="${esc(o.requested_start)}" data-end="${esc(o.requested_end)}" data-scan-in="${esc(o.actual_first_in || '')}" data-scan-out="${esc(o.actual_last_out || '')}">✓ อนุมัติ / แก้เวลา</button>
         </div>
       </div></div>`;
     }).join('');
@@ -1086,11 +1183,11 @@ function renderApprovals() {
         : '';
       const actionHtml = l.leave_type === 'ลาป่วย'
         ? `<div class="item-actions" style="flex-direction:column;">
-            <button class="btn btn-approve btn-sm" style="width:100%;" onclick="decideSickItem('${esc(l.request_id)}',true)">✅ รับทราบการลา และ อนุมัติใช้สิทธิ์ได้</button>
-            <button class="btn btn-reject btn-sm" style="width:100%;" onclick="decideSickItem('${esc(l.request_id)}',false)">⚠️ รับทราบการลา และ ไม่อนุมัติการใช้สิทธิ์</button>
+            <button type="button" class="btn btn-approve btn-sm" style="width:100%;" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="1">✅ รับทราบการลา และ อนุมัติใช้สิทธิ์ได้</button>
+            <button type="button" class="btn btn-reject btn-sm" style="width:100%;" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="0">⚠️ รับทราบการลา และ ไม่อนุมัติการใช้สิทธิ์</button>
           </div>`
         : `<div class="item-actions">
-            <button class="btn btn-primary btn-sm" style="width:100%;" onclick="ackItem('${esc(l.request_id)}')">👍 รับทราบ</button>
+            <button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-act="ack" data-id="${esc(l.request_id)}">👍 รับทราบ</button>
           </div>`;
       const dispName = empNameNick(l);
       const dText = l.end_date && l.end_date !== l.start_date ? `${thaiDate(l.start_date)} – ${thaiDate(l.end_date)}` : thaiDate(l.start_date);

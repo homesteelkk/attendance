@@ -65,7 +65,12 @@ function verifyLineIdToken(idToken) {
     muteHttpExceptions: true
   });
 
-  const body = JSON.parse(res.getContentText() || '{}');
+  let body = {};
+  try {
+    body = JSON.parse(res.getContentText() || '{}');
+  } catch (_) {
+    body = {};
+  }
   if (res.getResponseCode() !== 200 || !body.sub) {
     const err = new Error('การยืนยันตัวตน LINE หมดอายุ กรุณาปิดแล้วเปิดหน้านี้ใหม่อีกครั้งครับ');
     err.code = 'TOKEN_EXPIRED';
@@ -73,26 +78,54 @@ function verifyLineIdToken(idToken) {
   }
 
   const result = { lineUserId: body.sub, name: body.name || '', picture: body.picture || '' };
-  try { cache.put(cacheKey, JSON.stringify(result), 300); } catch (_) {}
+  const ttlSec = Math.max(1, Math.min(300, (Number(body.exp) || 0) - Math.floor(Date.now() / 1000)));
+  try { cache.put(cacheKey, JSON.stringify(result), ttlSec); } catch (_) {}
   return result;
 }
 
-function verifyAdminSecret(secret) {
+const ADMIN_SESSION_TTL_SEC = 21600;
+const ADMIN_TOKEN_PREFIX = 'adm_tok_';
+
+function createAdminSessionToken() {
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put(ADMIN_TOKEN_PREFIX + token, '1', ADMIN_SESSION_TTL_SEC);
+  return token;
+}
+
+function isValidAdminSessionToken(token) {
+  const t = String(token || '');
+  if (t.length < 32) return false;
+  return CacheService.getScriptCache().get(ADMIN_TOKEN_PREFIX + t) === '1';
+}
+
+function verifyAdminSecret(secretOrToken) {
   const cfg = getAppConfig();
   if (!cfg.ADMIN_SECRET) {
     throw new Error('กรุณาตั้งค่า ADMIN_SECRET ใน Script Properties ก่อนใช้งานหน้าผู้ดูแลครับ');
   }
 
+  const input = String(secretOrToken || '');
   const cache = CacheService.getScriptCache();
+
+  // 1. ตรวจสอบ Session Token ก่อน (รีเฟรช TTL เป็น 6 ชม. และไม่ถูกผลกระทบจาก Global Lockout)
+  if (input.length >= 32 && cache.get(ADMIN_TOKEN_PREFIX + input) === '1') {
+    try { cache.put(ADMIN_TOKEN_PREFIX + input, '1', ADMIN_SESSION_TTL_SEC); } catch (_) {}
+    return true;
+  }
+
+  // 2. Fallback: ตรวจ ADMIN_SECRET พร้อม Rate Limit (ลดหน้าต่างล็อกเหลือ 3 นาที กัน Global DoS)
   const failKey = 'admin_fail_count';
   const failCount = parseInt(cache.get(failKey) || '0', 10);
   if (failCount >= 10) {
-    throw new Error('ใส่รหัสผ่านผิดหลายครั้งเกินไป กรุณารอประมาณ 10 นาทีแล้วลองใหม่ครับ');
+    throw new Error('ใส่รหัสผ่านผิดหลายครั้งเกินไป กรุณารอประมาณ 3 นาทีแล้วลองใหม่ครับ');
   }
 
-  if (!constantTimeEqual(String(secret || ''), cfg.ADMIN_SECRET)) {
-    cache.put(failKey, String(failCount + 1), 600);
+  if (!constantTimeEqual(input, cfg.ADMIN_SECRET)) {
+    cache.put(failKey, String(failCount + 1), 180);
     throw new Error('รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง');
+  }
+  if (failCount > 0) {
+    try { cache.remove(failKey); } catch (_) {}
   }
   return true;
 }

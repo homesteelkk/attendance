@@ -493,9 +493,9 @@ function repoUpdatePeriodCutoff(ym, newEndDate, actor) {
     throw new Error('งวดถัดไป (' + nextYm + ') ถูกล็อกแล้ว ไม่สามารถเปลี่ยนวันตัดรอบได้ครับ');
   }
 
-  repoUpdateRowByRowIndex(SHEETS.PAYROLL_PERIOD, period._rowIndex, { end_date: endStr });
+  repoUpdateRow(SHEETS.PAYROLL_PERIOD, period._rowIndex, { end_date: endStr });
   if (nextPeriod) {
-    repoUpdateRowByRowIndex(SHEETS.PAYROLL_PERIOD, nextPeriod._rowIndex, { start_date: addDaysStr(endStr, 1) });
+    repoUpdateRow(SHEETS.PAYROLL_PERIOD, nextPeriod._rowIndex, { start_date: addDaysStr(endStr, 1) });
   }
 
   repoAppendAuditLog(actor || 'ADMIN', 'UPDATE_PERIOD_CUTOFF', SHEETS.PAYROLL_PERIOD, targetYm,

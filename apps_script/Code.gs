@@ -151,13 +151,14 @@ function handleLiffAction(action, body) {
 
 function adminGetInitData(adminSecret, yearMonth) {
   verifyAdminSecret(adminSecret);
+  const sessionToken = isValidAdminSessionToken(adminSecret) ? String(adminSecret) : createAdminSessionToken();
   ensureVacationQuotaColumn();
   ensureAutoVacationQuotaMigration();
-  ensureDevSepOctMigration();
   const ym = yearMonth || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
   const period = withScriptLock(() => repoGetPeriodRange(ym));
   const settings = repoGetSettings();
   return {
+    sessionToken: sessionToken,
     yearMonth: ym,
     period: { year_month: period.year_month, start_date: period.start_date, end_date: period.end_date, status: period.status, locked_by: period.locked_by, locked_at: period.locked_at },
     autoAbsentNotify: String(settings.AUTO_ABSENT_LINE_NOTIFY || 'FALSE').toUpperCase() === 'TRUE',

@@ -286,6 +286,14 @@ function getMinAdvanceWorkingDate(baseDateStr, advanceDays) {
   return Utilities.formatDate(d, TIMEZONE, 'yyyy-MM-dd');
 }
 
+function assertLeavePeriodEditable(startDate, endDate) {
+  const startPeriod = repoAssertPeriodEditable(startDate);
+  if (endDate && repoResolvePeriodForDate(endDate) !== startPeriod) {
+    repoAssertPeriodEditable(endDate);
+  }
+  return startPeriod;
+}
+
 function submitLeaveRequest(emp, payload) {
   const startDate = String(payload.start_date || '').trim();
   const durationMode = String(payload.duration_mode || 'FULL_DAY').toUpperCase();
@@ -299,8 +307,7 @@ function submitLeaveRequest(emp, payload) {
   const reason = String(payload.reason || '').trim();
   if (!reason) throw new Error('รบกวนระบุเหตุผลการลาสั้นๆ ด้วยนะครับ');
 
-  const periodId = repoAssertPeriodEditable(startDate);
-  if (endDate.slice(0, 7) !== startDate.slice(0, 7)) repoAssertPeriodEditable(endDate);
+  const periodId = assertLeavePeriodEditable(startDate, endDate);
 
   const workHoursPerDay = repoGetSettingNum('WORK_HOURS_PER_DAY', 8);
   let hours = 0;
@@ -495,7 +502,7 @@ function uploadMedicalCertForLeave(emp, requestId, base64Data, mimeType) {
     throw new Error('เลยกำหนดส่งใบรับรองแพทย์แล้ว (ต้องส่งภายในวันที่ ' + deadline + ') ระบบจึงไม่สามารถอัปเดตและไม่นับชั่วโมงทำงานของวันดังกล่าวได้ครับ');
   }
 
-  repoAssertPeriodEditable(target.start_date);
+  assertLeavePeriodEditable(target.start_date, target.end_date);
   if (!base64Data) throw new Error('กรุณาเลือกรูปใบรับรองแพทย์ก่อนส่งครับ');
 
   const fname = 'medcert_' + emp.employee_id + '_' + target.start_date + '_' + Date.now() + '.jpg';
@@ -611,7 +618,7 @@ function decideVacationLeave(requestId, isApproved, actorId, rejectReason) {
     throw new Error('ใบลานี้มีการดำเนินการไปแล้วครับ');
   }
 
-  repoAssertPeriodEditable(target.start_date);
+  assertLeavePeriodEditable(target.start_date, target.end_date);
 
   const updates = {
     status: isApproved ? 'APPROVED' : 'REJECTED',
@@ -640,7 +647,7 @@ function decideSickLeaveBenefit(requestId, allowBenefit, actorId, note) {
   if (!target) throw new Error('ไม่พบใบลาป่วยที่ระบุครับ');
   if (target.leave_type !== 'ลาป่วย') throw new Error('ฟังก์ชันนี้ใช้สำหรับใบลาป่วยเท่านั้นครับ');
 
-  repoAssertPeriodEditable(target.start_date);
+  assertLeavePeriodEditable(target.start_date, target.end_date);
 
   const newStatus = allowBenefit ? 'ACKNOWLEDGED_PAID' : 'ACKNOWLEDGED_UNPAID';
   const updates = {
@@ -663,6 +670,8 @@ function acknowledgeLeave(requestId, actorId) {
   const { rows } = repoReadAll(SHEETS.LEAVE);
   const target = rows.find(r => r.request_id === requestId);
   if (!target) throw new Error('ไม่พบใบลาที่ระบุครับ');
+
+  assertLeavePeriodEditable(target.start_date, target.end_date);
 
   const updates = {
     approver_id: actorId,
@@ -694,10 +703,7 @@ function cancelLeaveRequest(requestId, actorId, reason, isAdmin) {
   if (st === 'CANCELLED') throw new Error('ใบลานี้ถูกยกเลิกไปแล้วครับ');
   if (st === 'REJECTED') throw new Error('ใบลานี้ไม่ได้รับการอนุมัติอยู่แล้วครับ');
 
-  repoAssertPeriodEditable(target.start_date);
-  if (target.end_date && String(target.end_date).slice(0, 7) !== String(target.start_date).slice(0, 7)) {
-    repoAssertPeriodEditable(target.end_date);
-  }
+  assertLeavePeriodEditable(target.start_date, target.end_date);
 
   if (!isAdmin) {
     if (String(target.employee_id) !== String(actorId)) {
@@ -768,11 +774,10 @@ function createLeaveByAdmin(payload, actor) {
     throw new Error('รูปแบบวันที่ไม่ถูกต้องครับ');
   }
   if (endDate < startDate) throw new Error('วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้นครับ');
-  const periodId = repoAssertPeriodEditable(startDate);
+  const periodId = assertLeavePeriodEditable(startDate, endDate);
 
   const durationMode = String(payload.duration_mode || 'FULL_DAY').toUpperCase() === 'HOURS' ? 'HOURS' : 'FULL_DAY';
   const workHrsDay = Number(repoGetSettings().WORK_HOURS_PER_DAY || 8);
-  const holidaySet = repoGetHolidaySet();
 
   let hours = 0, days = 0;
   if (durationMode === 'HOURS') {
@@ -780,7 +785,7 @@ function createLeaveByAdmin(payload, actor) {
     hours = Math.max(0.5, Math.min(workHrsDay, Number(payload.hours || 4)));
     days = Number((hours / workHrsDay).toFixed(2));
   } else {
-    days = countWorkingDays(startDate, endDate, holidaySet);
+    days = countLeaveDays(startDate, endDate);
     if (days <= 0) throw new Error('ช่วงวันที่เลือกตรงกับวันหยุดทั้งหมด ไม่มีวันทำงานครับ');
     hours = days * workHrsDay;
   }

@@ -150,6 +150,10 @@ function setupCleanPayrollSheet(actor) {
  * 2. เขียนสรุปรายคนตรงเข้าชีต "Calculation" (วันมาทำงาน, ชม.ทำงาน, OT, นาทีสาย, ขาดงาน, เบี้ยขยันเบื้องต้น)
  */
 function syncTimeClockToPayrollSheet(yearMonth, actor) {
+  const ym = String(yearMonth || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('รูปแบบเดือนไม่ถูกต้องครับ');
+  repoAssertPeriodEditable(ym + '-01');
+
   const payrollSs = getPayrollDb();
 
   // 1) เขียนชีต Time Clock (15 คอลัมน์)
@@ -647,6 +651,11 @@ function savePaySlipPdfToDrive(htmlContent, fileName, yearMonth, actor) {
 }
 
 function updatePayrollCalculationRow(rowIndex, updates, actor) {
+  const ym = String((updates && updates.year_month) || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
+  if (/^\d{4}-\d{2}$/.test(ym)) {
+    repoAssertPeriodEditable(ym + '-01');
+  }
+
   const payrollSs = getPayrollDb();
   const sheet = payrollSs.getSheetByName('Calculation');
   if (!sheet) throw new Error('ไม่พบชีต "Calculation" ใน Google Sheet เงินเดือนครับ');
@@ -677,7 +686,6 @@ function updatePayrollCalculationRow(rowIndex, updates, actor) {
   // หากแอดมินปรับยอดเบี้ยขยันเอง (เช่น กด 650 หรือ 800 ในเดือนเปลี่ยนผ่าน) -> บันทึก diligence_streak ลง Payroll_Monthly_Log เพื่อให้เดือนถัดไปนับขั้นต่อเนื่องอัตโนมัติ
   if (after.diligence !== undefined) {
     try {
-      const ym = String(updates.year_month || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
       if (/^\d{4}-\d{2}$/.test(ym)) {
         const meta = sheet.getRange(rowIndex, 1, 1, 2).getValues()[0];
         const rawCode = String(meta[0] || '').trim();
@@ -907,6 +915,7 @@ function addFrameFinding(payload, actor) {
   ensureBonusSheets();
   const ym = String(payload.year_month || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('กรุณาระบุเดือนให้ถูกต้องครับ');
+  repoAssertPeriodEditable(ym + '-01');
   const emp = repoFindEmployeeById(payload.employee_id);
   if (!emp) throw new Error('กรุณาเลือกพนักงานที่หาโครงครับ');
 
@@ -945,6 +954,8 @@ function updateFrameFinding(recordId, payload, actor) {
   const rows = repoReadAll(SHEETS.FRAME_FINDING).rows;
   const target = rows.find(r => String(r.record_id) === String(recordId));
   if (!target) throw new Error('ไม่พบรายการค่าหาโครงที่ต้องการแก้ไขครับ');
+  const ym = String(target.year_month || '').trim();
+  if (/^\d{4}-\d{2}$/.test(ym)) repoAssertPeriodEditable(ym + '-01');
 
   const emp = repoFindEmployeeById(payload.employee_id || target.employee_id);
   if (!emp) throw new Error('ไม่พบข้อมูลพนักงานครับ');
@@ -966,7 +977,6 @@ function updateFrameFinding(recordId, payload, actor) {
   };
   repoUpdateRow(SHEETS.FRAME_FINDING, target._rowIndex, updates);
   repoAppendAuditLog(actor || 'admin', 'UPDATE_FRAME_FINDING', SHEETS.FRAME_FINDING, recordId, target, updates, 'แก้ไขรายการค่าหาโครงจาก Dashboard');
-  const ym = String(target.year_month || '').trim();
   const synced = syncBonusTotalsToCalculation(ym);
   return { ok: true, synced: synced, data: getMonthBonusData(ym) };
 }
@@ -978,6 +988,7 @@ function deleteFrameFinding(recordId, actor) {
   if (!target) throw new Error('ไม่พบรายการค่าหาโครงที่ต้องการลบครับ');
 
   const ym = String(target.year_month || '').trim();
+  if (/^\d{4}-\d{2}$/.test(ym)) repoAssertPeriodEditable(ym + '-01');
   repoDeleteRow(SHEETS.FRAME_FINDING, target._rowIndex);
   repoAppendAuditLog(actor || 'admin', 'DELETE_FRAME_FINDING', SHEETS.FRAME_FINDING, recordId, target, null, 'ลบรายการค่าหาโครงจาก Dashboard');
   const synced = syncBonusTotalsToCalculation(ym);
@@ -1011,6 +1022,7 @@ function addSiteMeasure(payload, actor) {
   ensureBonusSheets();
   const ym = String(payload.year_month || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('กรุณาระบุเดือนให้ถูกต้องครับ');
+  repoAssertPeriodEditable(ym + '-01');
   const customer = String(payload.customer_name || '').trim();
   const billNo = String(payload.bill_no || '').trim();
   if (!customer && !billNo) throw new Error('กรุณาระบุเลขที่บิลหรือชื่อลูกค้าอย่างน้อย 1 ช่องครับ');
@@ -1045,6 +1057,8 @@ function updateSiteMeasure(recordId, payload, actor) {
   const rows = repoReadAll(SHEETS.SITE_MEASURE).rows;
   const target = rows.find(r => String(r.record_id) === String(recordId));
   if (!target) throw new Error('ไม่พบรายการค่าวัดหน้างานที่ต้องการแก้ไขครับ');
+  const ym = String(target.year_month || '').trim();
+  if (/^\d{4}-\d{2}$/.test(ym)) repoAssertPeriodEditable(ym + '-01');
 
   const sales = Number(payload.sales_amount) || 0;
   const parts = buildSiteMeasureParticipants(payload.participants);
@@ -1062,7 +1076,6 @@ function updateSiteMeasure(recordId, payload, actor) {
   };
   repoUpdateRow(SHEETS.SITE_MEASURE, target._rowIndex, updates);
   repoAppendAuditLog(actor || 'admin', 'UPDATE_SITE_MEASURE', SHEETS.SITE_MEASURE, recordId, target, updates, 'แก้ไขรายการค่าวัดหน้างานจาก Dashboard');
-  const ym = String(target.year_month || '').trim();
   const synced = syncBonusTotalsToCalculation(ym);
   return { ok: true, synced: synced, data: getMonthBonusData(ym) };
 }
@@ -1074,6 +1087,7 @@ function deleteSiteMeasure(recordId, actor) {
   if (!target) throw new Error('ไม่พบรายการค่าวัดหน้างานที่ต้องการลบครับ');
 
   const ym = String(target.year_month || '').trim();
+  if (/^\d{4}-\d{2}$/.test(ym)) repoAssertPeriodEditable(ym + '-01');
   repoDeleteRow(SHEETS.SITE_MEASURE, target._rowIndex);
   repoAppendAuditLog(actor || 'admin', 'DELETE_SITE_MEASURE', SHEETS.SITE_MEASURE, recordId, target, null, 'ลบรายการค่าวัดหน้างานจาก Dashboard');
   const synced = syncBonusTotalsToCalculation(ym);
@@ -1167,6 +1181,7 @@ function saveMonthCommission(payload, actor) {
   ensureBonusSheets();
   const ym = String(payload.year_month || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('กรุณาระบุเดือนให้ถูกต้องครับ');
+  repoAssertPeriodEditable(ym + '-01');
 
   const gross = Number(payload.gross_sales) || 0;
   const prevYear = Number(payload.prev_year_sales) || 0;
@@ -1318,18 +1333,31 @@ function saveYearGrossSales(year, monthlyMap, actor) {
   const byYm = {};
   existingRows.forEach(r => { byYm[String(r.year_month || '').trim()] = r; });
 
-  let savedCount = 0;
+  const pendingWrites = [];
   for (let m = 1; m <= 12; m++) {
     const ym = y + '-' + pad2(m);
     if (monthlyMap[ym] === undefined || monthlyMap[ym] === '') continue;
     const val = round2(Number(monthlyMap[ym]) || 0);
     if (byYm[ym]) {
-      repoUpdateRow(SHEETS.COMMISSION_MONTHLY, byYm[ym]._rowIndex, {
+      if (round2(Number(byYm[ym].gross_sales) || 0) === val) continue;
+      pendingWrites.push({ ym: ym, val: val, existing: byYm[ym] });
+    } else if (val > 0) {
+      pendingWrites.push({ ym: ym, val: val, existing: null });
+    }
+  }
+  pendingWrites.forEach(item => repoAssertPeriodEditable(item.ym + '-01'));
+
+  let savedCount = 0;
+  pendingWrites.forEach(item => {
+    const ym = item.ym;
+    const val = item.val;
+    if (item.existing) {
+      repoUpdateRow(SHEETS.COMMISSION_MONTHLY, item.existing._rowIndex, {
         gross_sales: val,
         updated_by: actor || 'admin',
         updated_at: nowStr()
       });
-    } else if (val > 0) {
+    } else {
       repoAppendRow(SHEETS.COMMISSION_MONTHLY, {
         year_month: ym,
         gross_sales: val,
@@ -1341,14 +1369,18 @@ function saveYearGrossSales(year, monthlyMap, actor) {
       });
     }
     savedCount++;
-  }
+  });
   repoAppendAuditLog(actor || 'admin', 'SAVE_YEAR_GROSS_SALES', SHEETS.COMMISSION_MONTHLY, y, null, monthlyMap, 'บันทึกยอดขายย้อนหลังรายปีสำหรับเทียบ YoY');
   return { ok: true, savedCount: savedCount };
 }
 
-function savePvdRates(updatesList, actor) {
+function savePvdRates(updatesList, actor, yearMonth) {
   if (!Array.isArray(updatesList) || !updatesList.length) {
     throw new Error('ไม่มีข้อมูลอัตรา PVD ที่เปลี่ยนแปลงครับ');
+  }
+  const ym = String(yearMonth || (updatesList[0] && updatesList[0].year_month) || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
+  if (/^\d{4}-\d{2}$/.test(ym)) {
+    repoAssertPeriodEditable(ym + '-01');
   }
   ensureEmployeeProfileColumns();
   const payrollSs = getPayrollDb();
@@ -1947,9 +1979,12 @@ function saveAccountingMonthlyRow(yearMonth, accObj, source, actor, breakdownObj
 /**
  * คำนวณสรุปบัญชีเงินเดือนของงวดที่เลือกจากข้อมูลเงินเดือน (Calculation) แล้วบันทึกลงฐานข้อมูล Accounting_Monthly อัตโนมัติ
  */
-function updateMonthlyAccountingSummary(yearMonth, actor) {
+function updateMonthlyAccountingSummary(yearMonth, actor, opts) {
   const ym = String(yearMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('รูปแบบเดือนไม่ถูกต้องครับ');
+  if (!(opts && opts.allowLocked)) {
+    repoAssertPeriodEditable(ym + '-01');
+  }
   const [yr, mo] = ym.split('-').map(Number);
 
   const data = getPayrollDashboardData(ym);
@@ -2244,7 +2279,7 @@ function importLegacyAccountingSummary(year, actor) {
     ['จำนวนพนักงาน', 'emp_count']
   ];
 
-  let importedMonths = 0;
+  const toImport = [];
   for (let m = 1; m <= 12; m++) {
     const ym = yr + '-' + pad2(m);
     if (existingAutoSet.has(ym)) continue;
@@ -2275,9 +2310,15 @@ function importLegacyAccountingSummary(year, actor) {
     dedKeys.forEach(k => { if (acc[k]) acc[k] = -Math.abs(Number(acc[k])); });
     acc.net_pay = round2(acc.total_income + acc.total_deduct);
 
-    saveAccountingMonthlyRow(ym, acc, 'IMPORTED_SHEET', actor || 'ADMIN');
-    importedMonths++;
+    toImport.push({ ym: ym, acc: acc });
   }
+
+  toImport.forEach(item => repoAssertPeriodEditable(item.ym + '-01'));
+  let importedMonths = 0;
+  toImport.forEach(item => {
+    saveAccountingMonthlyRow(item.ym, item.acc, 'IMPORTED_SHEET', actor || 'ADMIN');
+    importedMonths++;
+  });
 
   repoAppendAuditLog(actor || 'admin', 'IMPORT_LEGACY_ACCOUNTING', SHEETS.ACCOUNTING_MONTHLY, String(yr),
     null, { importedMonths: importedMonths }, 'นำเข้ายอดสรุปบัญชีเดือนเก่าจาก Sheet เดิม');
@@ -2503,6 +2544,7 @@ function rebuildAccountingMonths(yearMonths, actor) {
     .filter(s => /^\d{4}-\d{2}$/.test(s))
     .sort();
   if (!list.length) throw new Error('กรุณาระบุเดือนที่ต้องการคำนวณใหม่ครับ');
+  list.forEach(ym => repoAssertPeriodEditable(ym + '-01'));
 
   ensureAccountingMonthlySheet();
   // ลบแถวเก่าของเดือนที่เลือกออกก่อน (ลบจากแถวล่างขึ้นบน)
@@ -2536,6 +2578,7 @@ function deleteAccountingMonths(yearMonths, actor) {
     .filter(s => /^\d{4}-\d{2}$/.test(s))
     .sort();
   if (!list.length) throw new Error('กรุณาเลือกเดือนที่ต้องการลบครับ');
+  list.forEach(ym => repoAssertPeriodEditable(ym + '-01'));
 
   ensureAccountingMonthlySheet();
   const existing = repoReadAll(SHEETS.ACCOUNTING_MONTHLY).rows
@@ -2547,154 +2590,6 @@ function deleteAccountingMonths(yearMonths, actor) {
   repoAppendAuditLog(actor || 'admin', 'DELETE_ACCOUNTING_MONTHS', SHEETS.ACCOUNTING_MONTHLY, list.join(','),
     null, { deletedCount: existing.length }, 'ลบยอดสรุปบัญชีเงินเดือนของเดือนที่เลือกออกจากตาราง');
   return { ok: true, months: list, deletedCount: existing.length };
-}
-
-/**
- * ย้ายข้อมูลจริงเดือน ก.ย.–ต.ค. 2026 (เวลาสแกน, รายวัน, ลา, โอที, วันหยุด, ค่าพิเศษ)
- * และตารางสรุปบัญชีเงินเดือน (ม.ค.–ต.ค. 2026) จาก Dev Factory_Payroll_DB เข้า Official ครั้งเดียว
- * ไม่แตะต้องชีต Employees (line_user_id), Settings หรือข้อมูลเดือน พ.ย.–ธ.ค. ของ Official
- */
-function ensureDevSepOctMigration() {
-  const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('MIGRATED_DEV_SEPOCT_V1') === '1') return;
-
-  const DEV_DB_ID = '1uUzRB7F2Xxy8oCDA7UJ0o3BMXeR2K0797tpabR6vWkw';
-  const targetDb = repoGetMainDb();
-  if (targetDb.getId() === DEV_DB_ID) return; // รันเฉพาะบน Official เท่านั้น
-
-  withScriptLock(() => {
-    if (props.getProperty('MIGRATED_DEV_SEPOCT_V1') === '1') return;
-    let srcDb;
-    try {
-      srcDb = SpreadsheetApp.openById(DEV_DB_ID);
-    } catch (e) {
-      Logger.log('ensureDevSepOctMigration open Dev DB failed: ' + e.message);
-      return;
-    }
-
-    ensureBonusSheets();
-    ensureAccountingMonthlySheet();
-
-    const normVal = (v, colName) => {
-      if (v instanceof Date) {
-        const cn = String(colName || '').toLowerCase();
-        if (cn === 'first_in' || cn === 'last_out' || cn.indexOf('_start') !== -1 || cn.indexOf('_end') !== -1) {
-          return Utilities.formatDate(v, TIMEZONE, 'HH:mm');
-        }
-        if (cn.indexOf('timestamp') !== -1 || cn.indexOf('_at') !== -1) {
-          return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
-        }
-        return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd');
-      }
-      return v;
-    };
-
-    const readSrcObjects = (sheetName) => {
-      const sh = srcDb.getSheetByName(sheetName);
-      if (!sh || sh.getLastRow() < 2) return [];
-      const data = sh.getDataRange().getValues();
-      const hdrs = data[0].map(h => String(h || '').trim());
-      const out = [];
-      for (let i = 1; i < data.length; i++) {
-        const row = data[i];
-        if (!row.some(c => c !== '' && c !== null && c !== undefined)) continue;
-        const obj = {};
-        for (let j = 0; j < hdrs.length; j++) {
-          if (hdrs[j]) obj[hdrs[j]] = normVal(row[j], hdrs[j]);
-        }
-        out.push(obj);
-      }
-      return out;
-    };
-
-    const mergeSheet = (sheetName, filterFn, replaceTargetFn, dedupeKeyFn) => {
-      const srcRows = readSrcObjects(sheetName).filter(filterFn);
-      if (!srcRows.length) return 0;
-
-      let dstSh = targetDb.getSheetByName(sheetName);
-      if (!dstSh) {
-        const srcSh = srcDb.getSheetByName(sheetName);
-        const srcHdrs = srcSh.getRange(1, 1, 1, srcSh.getLastColumn()).getValues()[0];
-        dstSh = targetDb.insertSheet(sheetName);
-        dstSh.getRange(1, 1, 1, srcHdrs.length).setValues([srcHdrs]).setFontWeight('bold');
-        dstSh.setFrozenRows(1);
-      }
-
-      const dstLastCol = Math.max(1, dstSh.getLastColumn());
-      const dstHdrs = dstSh.getRange(1, 1, 1, dstLastCol).getValues()[0].map(h => String(h || '').trim());
-
-      // อ่านแถวเดิมของปลายทาง
-      const existingData = dstSh.getLastRow() >= 2
-        ? dstSh.getRange(2, 1, dstSh.getLastRow() - 1, dstLastCol).getValues()
-        : [];
-      const existingObjs = existingData.map(row => {
-        const o = {};
-        for (let j = 0; j < dstHdrs.length; j++) {
-          if (dstHdrs[j]) o[dstHdrs[j]] = normVal(row[j], dstHdrs[j]);
-        }
-        return o;
-      });
-
-      if (replaceTargetFn) {
-        // เก็บเฉพาะแถวที่ไม่เข้าเงื่อนไข replace (เช่น พ.ย.–ธ.ค.) แล้วรวมกับแถวใหม่จาก Dev
-        const kept = existingObjs.filter(o => !replaceTargetFn(o));
-        const combined = kept.concat(srcRows);
-        if (dstSh.getLastRow() >= 2) {
-          dstSh.getRange(2, 1, dstSh.getLastRow() - 1, dstLastCol).clearContent();
-        }
-        if (combined.length) {
-          const grid = combined.map(o => dstHdrs.map(h => (o[h] !== undefined && o[h] !== null) ? o[h] : ''));
-          const needRows = 1 + grid.length;
-          if (needRows > dstSh.getMaxRows()) dstSh.insertRowsAfter(dstSh.getMaxRows(), needRows - dstSh.getMaxRows());
-          dstSh.getRange(2, 1, grid.length, dstHdrs.length).setValues(grid);
-        }
-        return srcRows.length;
-      }
-
-      const existKeys = new Set(existingObjs.map(o => dedupeKeyFn(o)));
-      const toAdd = srcRows.filter(o => !existKeys.has(dedupeKeyFn(o)));
-      if (toAdd.length) {
-        const grid = toAdd.map(o => dstHdrs.map(h => (o[h] !== undefined && o[h] !== null) ? o[h] : ''));
-        const startRow = dstSh.getLastRow() + 1;
-        const needRows = startRow + grid.length - 1;
-        if (needRows > dstSh.getMaxRows()) dstSh.insertRowsAfter(dstSh.getMaxRows(), needRows - dstSh.getMaxRows());
-        dstSh.getRange(startRow, 1, grid.length, dstHdrs.length).setValues(grid);
-      }
-      return toAdd.length;
-    };
-
-    const isSepOct = d => {
-      const s = String(d || '').trim();
-      return s.indexOf('2026-09') === 0 || s.indexOf('2026-10') === 0;
-    };
-    const isJanToOct = ym => {
-      const s = String(ym || '').trim();
-      return /^2026-(0[1-9]|10)$/.test(s);
-    };
-
-    const summary = {};
-    summary.holidays = mergeSheet(SHEETS.HOLIDAYS, () => true, null, o => String(o.holiday_date || '').trim());
-    summary.rawScans = mergeSheet('Attendance_Raw_2026', o => isSepOct(o.timestamp), null,
-      o => String(o.employee_id || '') + '|' + String(o.timestamp || ''));
-    summary.daily = mergeSheet(SHEETS.ATTENDANCE_DAILY, o => isSepOct(o.work_date), o => isSepOct(o.work_date), null);
-    summary.leaves = mergeSheet(SHEETS.LEAVE, o => isSepOct(o.start_date), null,
-      o => String(o.request_id || '') || (o.employee_id + '|' + o.start_date + '|' + o.leave_type));
-    summary.ots = mergeSheet(SHEETS.OT, o => isSepOct(o.ot_date), null,
-      o => String(o.request_id || '') || (o.employee_id + '|' + o.ot_date + '|' + o.requested_start));
-    summary.frameFinding = mergeSheet(SHEETS.FRAME_FINDING, o => isSepOct(o.year_month), null,
-      o => String(o.record_id || ''));
-    summary.siteMeasure = mergeSheet(SHEETS.SITE_MEASURE, o => isSepOct(o.year_month), null,
-      o => String(o.record_id || ''));
-    summary.commission = mergeSheet(SHEETS.COMMISSION_MONTHLY, o => isSepOct(o.year_month), o => isSepOct(o.year_month), null);
-    summary.payrollLog = mergeSheet(SHEETS.PAYROLL_MONTHLY_LOG, o => isSepOct(o.year_month), o => isSepOct(o.year_month), null);
-    summary.accounting = mergeSheet(SHEETS.ACCOUNTING_MONTHLY, o => isJanToOct(o.year_month), o => isJanToOct(o.year_month), null);
-
-    SpreadsheetApp.flush();
-    repoClearCache();
-    props.setProperty('MIGRATED_DEV_SEPOCT_V1', '1');
-    repoAppendAuditLog('SYSTEM_MIGRATION', 'MIGRATE_DEV_SEPOCT', 'ALL', '2026-09_2026-10',
-      null, summary, 'ย้ายข้อมูล ก.ย.–ต.ค. 2026 วันหยุด และสรุปบัญชีเงินเดือนจาก Dev เข้า Official เรียบร้อย');
-  });
 }
 
 /* ================= PVD Historical & Monthly Ledger (PVD_Ledger) ================= */
@@ -2768,6 +2663,7 @@ function importPvdLedgerCsv(csvText, actor) {
   if (!parsed.length) {
     throw new Error('ไม่พบแถวข้อมูล PVD ที่ถูกต้องครับ (ต้องขึ้นต้นด้วยวันที่ YYYY-MM-DD เช่น 2024-03-01,...)');
   }
+  Array.from(new Set(parsed.map(r => r.year_month))).forEach(ym => repoAssertPeriodEditable(ym + '-01'));
 
   const existingRows = repoReadAll(SHEETS.PVD_LEDGER).rows;
   const existMap = {};
@@ -2814,6 +2710,7 @@ function importPvdLedgerCsv(csvText, actor) {
 function upsertPvdLedgerForMonth(yearMonth, actor) {
   const ym = String(yearMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) return { ok: false };
+  repoAssertPeriodEditable(ym + '-01');
   const sh = ensurePvdLedgerSheet();
   const data = getPayrollDashboardData(ym);
   const emps = data.employees || [];
@@ -3098,6 +2995,8 @@ function importYtdLedgerCsv(csvText, actor) {
     });
   });
 
+  Array.from(new Set(monthlyRecords.map(r => r.year_month))).forEach(ym => repoAssertPeriodEditable(ym + '-01'));
+
   const existingRows = repoReadAll(SHEETS.YTD_LEDGER).rows;
   const existMap = {};
   existingRows.forEach(r => {
@@ -3150,6 +3049,7 @@ function importYtdLedgerCsv(csvText, actor) {
 function upsertYtdLedgerForMonth(yearMonth, actor) {
   const ym = String(yearMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) return { ok: false };
+  repoAssertPeriodEditable(ym + '-01');
   const sh = ensureYtdLedgerSheet();
   const data = getPayrollDashboardData(ym);
   const emps = data.employees || [];

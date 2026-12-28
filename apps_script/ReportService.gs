@@ -190,6 +190,8 @@ function rejectMissedScanRequest(reportId, actor, rejectReason) {
     throw new Error('รายการนี้ถูกดำเนินการไปแล้วครับ');
   }
 
+  repoAssertPeriodEditable(target.work_date);
+
   repoUpdateRow(SHEETS.MISSED_SCAN, target._rowIndex, {
     status: 'REJECTED',
     resolved_by: actor || 'ADMIN',
@@ -1040,6 +1042,7 @@ function resolveExceptionItem(kind, targetId, workDate, employeeId, actor) {
     const { rows } = repoReadAll(SHEETS.ATTENDANCE_DAILY);
     const target = rows.find(r => String(r.employee_id) === String(employeeId) && String(r.work_date) === String(workDate));
     if (!target) throw new Error('ไม่พบข้อมูลรายวันที่ระบุครับ');
+    repoAssertPeriodEditable(target.work_date);
     const note = target.admin_note ? (target.admin_note + ' [ตรวจแล้ว]') : 'ตรวจแล้ว';
     repoUpdateRow(SHEETS.ATTENDANCE_DAILY, target._rowIndex, { status: 'RESOLVED', admin_note: note, updated_at: nowStr() });
     repoAppendAuditLog(actor || 'admin', 'RESOLVE_EXCEPTION', SHEETS.ATTENDANCE_DAILY, targetId,
@@ -1050,6 +1053,7 @@ function resolveExceptionItem(kind, targetId, workDate, employeeId, actor) {
     const { rows } = repoReadAll(SHEETS.MISSED_SCAN);
     const target = rows.find(r => String(r.report_id) === String(targetId));
     if (!target) throw new Error('ไม่พบรายการแจ้งลืมสแกนครับ');
+    repoAssertPeriodEditable(target.work_date);
     repoUpdateRow(SHEETS.MISSED_SCAN, target._rowIndex, { status: 'RESOLVED', resolved_by: actor || 'admin', resolved_at: nowStr() });
     repoAppendAuditLog(actor || 'admin', 'RESOLVE_EXCEPTION', SHEETS.MISSED_SCAN, targetId,
       { status: target.status }, { status: 'RESOLVED' }, 'แอดมินกดตรวจแล้ว');
@@ -1059,6 +1063,10 @@ function resolveExceptionItem(kind, targetId, workDate, employeeId, actor) {
     const { rows } = repoReadAll(SHEETS.LEAVE);
     const target = rows.find(r => String(r.request_id) === String(targetId));
     if (!target) throw new Error('ไม่พบใบลาที่ระบุครับ');
+    const startPeriod = repoAssertPeriodEditable(target.start_date);
+    if (target.end_date && repoResolvePeriodForDate(target.end_date) !== startPeriod) {
+      repoAssertPeriodEditable(target.end_date);
+    }
     repoUpdateRow(SHEETS.LEAVE, target._rowIndex, { flags: 'REVIEWED' });
     repoAppendAuditLog(actor || 'admin', 'RESOLVE_EXCEPTION', SHEETS.LEAVE, targetId,
       { flags: target.flags }, { flags: 'REVIEWED' }, 'แอดมินกดตรวจ Flag ใบลาแล้ว');
@@ -1477,7 +1485,10 @@ function getMonthlyMatrix(yearMonth) {
 /* ================= Export CSV (Excel Time Clock + Leave/OT Summary) ================= */
 
 function csvEscape(v) {
-  const s = String(v === undefined || v === null ? '' : v);
+  let s = String(v === undefined || v === null ? '' : v);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = "'" + s;
+  }
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
@@ -1582,7 +1593,7 @@ function setPeriodStatus(yearMonth, newStatus, actor, reason) {
       applyUniformDepositsOnLock(yearMonth, actor);
     }
     if (typeof updateMonthlyAccountingSummary === 'function') {
-      try { updateMonthlyAccountingSummary(yearMonth, actor); } catch (e) { Logger.log('auto accounting on lock skip: ' + e.message); }
+      try { updateMonthlyAccountingSummary(yearMonth, actor, { allowLocked: true }); } catch (e) { Logger.log('auto accounting on lock skip: ' + e.message); }
     }
   }
   return Object.assign({}, period, updates);

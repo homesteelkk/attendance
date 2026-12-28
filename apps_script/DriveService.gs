@@ -44,8 +44,65 @@ function saveAttachmentToDrive(base64Data, fileName, mimeType, yearMonth) {
   return file.getId();
 }
 
+function isFileInFolderTree(file, rootFolderId, maxDepth) {
+  if (!rootFolderId) return false;
+  const queue = [];
+  const visited = {};
+  try {
+    const parents = file.getParents();
+    while (parents.hasNext()) {
+      queue.push({ folder: parents.next(), depth: 1 });
+    }
+  } catch (_) {
+    return false;
+  }
+  const limit = maxDepth || 6;
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const pid = cur.folder.getId();
+    if (pid === rootFolderId) return true;
+    if (visited[pid] || cur.depth >= limit) continue;
+    visited[pid] = true;
+    try {
+      const grandParents = cur.folder.getParents();
+      while (grandParents.hasNext()) {
+        queue.push({ folder: grandParents.next(), depth: cur.depth + 1 });
+      }
+    } catch (_) {}
+  }
+  return false;
+}
+
+function isAttachmentReferencedInLeave(fileId) {
+  try {
+    const { rows } = repoReadAll(SHEETS.LEAVE);
+    return rows.some(r => String(r.attachment_file_id || '').trim() === fileId);
+  } catch (_) {
+    return false;
+  }
+}
+
 function getAttachmentDataUrl(fileId) {
-  if (!fileId) return '';
-  const blob = DriveApp.getFileById(fileId).getBlob();
+  const id = String(fileId || '').trim();
+  if (!id) return '';
+
+  const cfg = getAppConfig();
+  let authorized = isAttachmentReferencedInLeave(id);
+  let file = null;
+  if (!authorized) {
+    try {
+      file = DriveApp.getFileById(id);
+      authorized = isFileInFolderTree(file, String(cfg.DRIVE_FOLDER_ID || '').trim(), 6);
+    } catch (_) {
+      authorized = false;
+    }
+  }
+  if (!authorized) {
+    throw new Error('ไม่มีสิทธิ์เข้าถึงไฟล์แนบนี้ครับ');
+  }
+  if (!file) {
+    file = DriveApp.getFileById(id);
+  }
+  const blob = file.getBlob();
   return 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
 }

@@ -284,6 +284,19 @@
     .toast .toast-act { margin-left: 8px; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 8px; padding: 3px 10px; font-weight: 700; cursor: pointer; font-size: 12.5px; white-space: nowrap; }
     .toast .toast-act:hover { background: rgba(255,255,255,.3); }
 
+    /* Deferred Commit 6s Undo Snackbar */
+    .undo-snack-root { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 310; width: min(460px, calc(100vw - 28px)); pointer-events: none; }
+    .undo-snack { pointer-events: auto; background: #0f172a; color: #fff; border-radius: 14px; box-shadow: 0 14px 36px rgba(15,23,42,.32); overflow: hidden; border: 1px solid rgba(255,255,255,.1); animation: undoSnackIn .18s cubic-bezier(.22, 1, .36, 1); }
+    .undo-snack-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 11px; }
+    .undo-snack-msg { font-size: 13.5px; font-weight: 500; line-height: 1.4; flex: 1; min-width: 0; }
+    .undo-snack-btn { flex-shrink: 0; background: #3b82f6; color: #fff; border: none; border-radius: 9px; padding: 7px 13px; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background .15s, transform .1s; }
+    .undo-snack-btn:hover { background: #2563eb; }
+    .undo-snack-btn:active { transform: scale(.97); }
+    .undo-snack-bar-track { height: 4px; background: rgba(255,255,255,.14); width: 100%; overflow: hidden; }
+    .undo-snack-bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #60a5fa, #38bdf8); transform-origin: left center; animation: undoSnackShrink 6000ms linear forwards; }
+    @keyframes undoSnackIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes undoSnackShrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
     .nav-group { margin: 14px 12px 4px; font-size: 10.5px; letter-spacing: .06em; font-weight: 700; color: #64748b; text-transform: uppercase; }
     .nav-item .count.red { background: var(--red); }
 
@@ -342,6 +355,7 @@
       .req-actions { grid-column: 1 / -1; justify-content: stretch; }
       .req-actions .btn { flex: 1; justify-content: center; }
       .toast-wrap { left: 14px; right: 14px; bottom: 80px; }
+      .undo-snack-root { bottom: calc(76px + env(safe-area-inset-bottom)); }
     }
     /* Accounting Summary Tab */
     #accChartWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -386,6 +400,7 @@
 <body>
   <div id="loadingBar" class="loading-bar hidden"></div>
   <div id="toastWrap" class="toast-wrap"></div>
+  <div id="undoSnackbarRoot" class="undo-snack-root" aria-live="polite"></div>
 
   <!-- Login -->
   <div id="loginView" class="login-wrap">
@@ -1199,6 +1214,7 @@
     function call(fn, ...args) {
       return new Promise((resolve, reject) => {
         const busyText = BUSY_LABELS[fn] || '';
+        if (busyText && PENDING_UNDO) flushPendingUndo();
         setLoading(true);
         if (busyText) setBusy(true, busyText);
         google.script.run
@@ -1344,9 +1360,10 @@
       const mySeq = ++_bgSyncSeq;
       _bgSyncTimer = setTimeout(async () => {
         try {
+          if (PENDING_UNDO) return;
           const ym = $('monthPicker').value;
           const res = await callSilent('adminGetInitData', ym);
-          if (mySeq !== _bgSyncSeq) return;
+          if (mySeq !== _bgSyncSeq || PENDING_UNDO) return;
           INIT_CACHE = res;
           STATE.employees = res.employees;
           STATE.period = res.period;
@@ -1374,6 +1391,80 @@
       }
       $('toastWrap').appendChild(el);
       setTimeout(() => el.remove(), action ? 8000 : 4200);
+    }
+
+    // Optimistic UI + Deferred Commit (6-second Undo Snackbar)
+    const UNDO_WINDOW_MS = 6000;
+    let PENDING_UNDO = null;
+
+    function hideUndoSnackbar() {
+      const root = $('undoSnackbarRoot');
+      if (root) root.innerHTML = '';
+    }
+
+    function showUndoSnackbar(message, onUndo, durationMs = UNDO_WINDOW_MS) {
+      const root = $('undoSnackbarRoot');
+      if (!root) return;
+      root.innerHTML = `<div class="undo-snack" role="status">
+        <div class="undo-snack-body">
+          <div class="undo-snack-msg">${esc(message)}</div>
+          <button type="button" class="undo-snack-btn" id="undoSnackBtn">↩️ เลิกทำ (Undo)</button>
+        </div>
+        <div class="undo-snack-bar-track"><div class="undo-snack-bar-fill" style="animation-duration:${Number(durationMs) || UNDO_WINDOW_MS}ms;"></div></div>
+      </div>`;
+      const btn = $('undoSnackBtn');
+      if (btn) btn.onclick = () => { if (typeof onUndo === 'function') onUndo(); };
+    }
+
+    function cancelPendingUndo() {
+      if (!PENDING_UNDO) return;
+      const cur = PENDING_UNDO;
+      PENDING_UNDO = null;
+      if (cur.timerId) clearTimeout(cur.timerId);
+      hideUndoSnackbar();
+      try {
+        if (typeof cur.rollback === 'function') cur.rollback();
+      } catch (_) {}
+      toast('เลิกทำเรียบร้อยแล้ว', 'info');
+    }
+
+    function flushPendingUndo() {
+      if (!PENDING_UNDO) return Promise.resolve();
+      const cur = PENDING_UNDO;
+      PENDING_UNDO = null;
+      if (cur.timerId) clearTimeout(cur.timerId);
+      hideUndoSnackbar();
+      return Promise.resolve()
+        .then(() => (typeof cur.commit === 'function' ? cur.commit() : null))
+        .then(res => {
+          if (typeof cur.onSuccess === 'function') cur.onSuccess(res);
+          return res;
+        })
+        .catch(err => {
+          try {
+            if (typeof cur.rollback === 'function') cur.rollback();
+          } catch (_) {}
+          toast((err && err.message) ? err.message : String(err || 'บันทึกไม่สำเร็จ'), 'error');
+        });
+    }
+
+    function scheduleDeferredCommit({ message, applyOptimistic, rollback, commit, onSuccess, durationMs = UNDO_WINDOW_MS }) {
+      if (PENDING_UNDO) flushPendingUndo();
+      if (typeof applyOptimistic === 'function') applyOptimistic();
+      const entry = {
+        message,
+        rollback,
+        commit,
+        onSuccess,
+        timerId: null
+      };
+      entry.timerId = setTimeout(() => {
+        if (PENDING_UNDO === entry) flushPendingUndo();
+      }, durationMs);
+      PENDING_UNDO = entry;
+      showUndoSnackbar(message, () => {
+        if (PENDING_UNDO === entry) cancelPendingUndo();
+      }, durationMs);
     }
 
     // แปลสถานะภาษาอังกฤษในฐานข้อมูลให้เป็นภาษาไทยที่แอดมินอ่านง่าย
@@ -1420,6 +1511,7 @@
           $('monthPicker').value = MIN_SYSTEM_YM;
           toast('ระบบเริ่มใช้งานตั้งแต่เดือนธันวาคม 2569 เป็นต้นไปครับ', 'info');
         }
+        if (PENDING_UNDO) await flushPendingUndo();
         LAST_MONTH_VAL = $('monthPicker').value;
         updatePageHeader();
         loadInit();
@@ -1431,8 +1523,9 @@
         $('importPreview').textContent = n ? `พบ ${n} บรรทัด` : '';
       });
       document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { toggleMobileMoreDrawer(false); switchTab(b.dataset.tab); }));
+      window.addEventListener('pagehide', () => { flushPendingUndo(); });
       window.addEventListener('beforeunload', e => {
-        if (PAYROLL_DIRTY || EMP_DIRTY) { e.preventDefault(); e.returnValue = ''; }
+        if (PAYROLL_DIRTY || EMP_DIRTY || PENDING_UNDO !== null) { e.preventDefault(); e.returnValue = ''; }
       });
       if (SECRET) loadInit(true);
     });
@@ -1491,7 +1584,7 @@
     }
 
     function login() { const v = $('adminSecretInput').value.trim(); if (!v) return; SECRET = v; $('loginBtn').disabled = true; loadInit(true); }
-    function logout() { sessionStorage.removeItem('hs_admin'); SECRET = ''; location.reload(); }
+    async function logout() { if (PENDING_UNDO) await flushPendingUndo(); sessionStorage.removeItem('hs_admin'); SECRET = ''; location.reload(); }
 
     async function loadInit(fromLogin) {
       try {
@@ -2033,22 +2126,27 @@
 
     function openPerson(empId) { $('empSelect').value = empId; switchTab('person'); }
 
-    async function resolveExc(kind, targetId, workDate, empId) {
-      const snap = snapshotInit();
-      if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-        INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r =>
-          !(r.kind === kind && String(r.target_id || r.targetId || '') === String(targetId || '') && String(r.work_date || '') === String(workDate || '') && String(r.employee_id || '') === String(empId || ''))
-        );
-        refreshInitFromCache();
-      }
-      toast('ปิดเคสเรียบร้อยแล้ว (บันทึกใน Audit Log)', 'success');
-      try {
-        await callSilent('adminResolveException', kind, targetId, workDate, empId);
-        scheduleBgRefresh();
-      } catch (err) {
-        restoreInit(snap);
-        toast(err.message, 'error');
-      }
+    function resolveExc(kind, targetId, workDate, empId) {
+      let snap = null;
+      scheduleDeferredCommit({
+        message: 'ปิดเคสตรวจสอบแล้ว',
+        applyOptimistic: () => {
+          snap = snapshotInit();
+          if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r =>
+              !(r.kind === kind && String(r.target_id || r.targetId || '') === String(targetId || '') && String(r.work_date || '') === String(workDate || '') && String(r.employee_id || '') === String(empId || ''))
+            );
+            refreshInitFromCache();
+          }
+        },
+        rollback: () => {
+          restoreInit(snap);
+        },
+        commit: () => callSilent('adminResolveException', kind, targetId, workDate, empId),
+        onSuccess: () => {
+          scheduleBgRefresh();
+        }
+      });
     }
 
     function renderEmpSelect() {
@@ -2459,6 +2557,7 @@
           grant_benefit: $('alGrant').checked,
           reason: $('alReason').value.trim()
         };
+        if (PENDING_UNDO) flushPendingUndo();
         const snap = snapshotInit();
         root.innerHTML = '';
         if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
@@ -2518,6 +2617,7 @@
         const finalNote = $('cOffsite').checked ? ('[นอกสถานที่] ' + reason) : reason;
         const inVal = $('cIn').value;
         const outVal = $('cOut').value;
+        if (PENDING_UNDO) flushPendingUndo();
         const snap = snapshotInit();
         root.innerHTML = '';
         if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
@@ -2685,6 +2785,7 @@
           approved_end: $('otAppEnd').value,
           skip_scan_cap: $('otOffsiteCheck').checked
         };
+        if (PENDING_UNDO) flushPendingUndo();
         const snap = snapshotInit();
         root.innerHTML = '';
         if (INIT_CACHE) {
@@ -2745,6 +2846,7 @@
         confirmText: '✅ อนุมัติเลย'
       });
       if (!ok) return;
+      if (PENDING_UNDO) flushPendingUndo();
       const snap = snapshotInit();
       if (INIT_CACHE) {
         INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
@@ -2773,22 +2875,27 @@
         inputPlaceholder: 'เช่น ไม่พบหลักฐานการมาทำงานในวันดังกล่าว...'
       });
       if (reason === null) return;
-      const snap = snapshotInit();
-      if (INIT_CACHE) {
-        INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
-        if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
-          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.target_id || r.targetId || '') !== String(reportId));
+      let snap = null;
+      scheduleDeferredCommit({
+        message: 'ไม่อนุมัติคำขอแจ้งลืมสแกนแล้ว',
+        applyOptimistic: () => {
+          snap = snapshotInit();
+          if (INIT_CACHE) {
+            INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
+            if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+              INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.target_id || r.targetId || '') !== String(reportId));
+            }
+            refreshInitFromCache();
+          }
+        },
+        rollback: () => {
+          restoreInit(snap);
+        },
+        commit: () => callSilent('adminRejectMissedScan', reportId, reason.trim()),
+        onSuccess: () => {
+          scheduleBgRefresh();
         }
-        refreshInitFromCache();
-      }
-      toast('บันทึกไม่อนุมัติเรียบร้อยแล้ว', 'info');
-      try {
-        await callSilent('adminRejectMissedScan', reportId, reason.trim());
-        scheduleBgRefresh();
-      } catch (err) {
-        restoreInit(snap);
-        toast(err.message, 'error');
-      }
+      });
     }
 
     function renderPending(vacs, ots, unacks, processedLeaves, processedOTs, missedScans) {
@@ -2876,23 +2983,28 @@
         inputPlaceholder: 'ระบุเหตุผลในการยกเลิก (ไม่บังคับ)...'
       });
       if (reason === null) return;
-      const snap = snapshotInit();
-      if (INIT_CACHE) {
-        if (kind === 'OT') {
-          INIT_CACHE.processedOTs = (INIT_CACHE.processedOTs || []).filter(o => String(o.request_id || o.ot_id || o.id) !== String(requestId));
-        } else {
-          INIT_CACHE.processedLeaves = (INIT_CACHE.processedLeaves || []).filter(l => String(l.request_id || l.leave_id || l.id) !== String(requestId));
+      let snap = null;
+      scheduleDeferredCommit({
+        message: `ยกเลิก "${label || (kind === 'OT' ? 'โอที' : 'ใบลา')}" แล้ว`,
+        applyOptimistic: () => {
+          snap = snapshotInit();
+          if (INIT_CACHE) {
+            if (kind === 'OT') {
+              INIT_CACHE.processedOTs = (INIT_CACHE.processedOTs || []).filter(o => String(o.request_id || o.ot_id || o.id) !== String(requestId));
+            } else {
+              INIT_CACHE.processedLeaves = (INIT_CACHE.processedLeaves || []).filter(l => String(l.request_id || l.leave_id || l.id) !== String(requestId));
+            }
+            refreshInitFromCache();
+          }
+        },
+        rollback: () => {
+          restoreInit(snap);
+        },
+        commit: () => callSilent(kind === 'OT' ? 'adminCancelOT' : 'adminCancelLeave', requestId, reason.trim()),
+        onSuccess: () => {
+          scheduleBgRefresh();
         }
-        refreshInitFromCache();
-      }
-      toast('ยกเลิกรายการ คืนสิทธิ์ และคำนวณวันนั้นใหม่เรียบร้อยแล้ว', 'success');
-      try {
-        await callSilent(kind === 'OT' ? 'adminCancelOT' : 'adminCancelLeave', requestId, reason.trim());
-        scheduleBgRefresh();
-      } catch (err) {
-        restoreInit(snap);
-        toast(err.message, 'error');
-      }
+      });
     }
 
     // สรุปความพร้อมก่อนปิดงวด (ใช้ทั้งหน้าภาพรวมและตอนกดปิดงวด)
@@ -2927,17 +3039,56 @@
     }
 
     async function decide(type, id, approved) {
-      let reason = '';
       if (!approved) {
-        reason = await modal({ title: 'ไม่อนุมัติรายการนี้', body: 'ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงานทาง LINE', input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
+        const reason = await modal({ title: 'ไม่อนุมัติรายการนี้', body: 'ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงานทาง LINE', input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
         if (reason === null) return;
+        let snap = null;
+        scheduleDeferredCommit({
+          message: type === 'OT' ? 'ไม่อนุมัติคำขอโอทีแล้ว' : 'ไม่อนุมัติใบลาแล้ว',
+          applyOptimistic: () => {
+            snap = snapshotInit();
+            if (INIT_CACHE) {
+              if (type === 'LEAVE') {
+                const idx = (INIT_CACHE.pendingVacations || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
+                if (idx >= 0) {
+                  const item = Object.assign({}, INIT_CACHE.pendingVacations[idx], { status: 'REJECTED', reject_reason: reason.trim() });
+                  INIT_CACHE.pendingVacations.splice(idx, 1);
+                  INIT_CACHE.processedLeaves = [item, ...(INIT_CACHE.processedLeaves || [])];
+                }
+                if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+                  INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_VACATION' && String(r.target_id || r.targetId || '') === String(id)));
+                }
+              } else if (type === 'OT') {
+                const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.request_id || o.ot_id || o.id) === String(id));
+                if (idx >= 0) {
+                  const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: 'REJECTED', reject_reason: reason.trim() });
+                  INIT_CACHE.pendingOTs.splice(idx, 1);
+                  INIT_CACHE.processedOTs = [item, ...(INIT_CACHE.processedOTs || [])];
+                }
+                if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+                  INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.target_id || r.targetId || '') === String(id)));
+                }
+              }
+              refreshInitFromCache();
+            }
+          },
+          rollback: () => {
+            restoreInit(snap);
+          },
+          commit: () => callSilent('adminDecideItem', type, id, false, reason),
+          onSuccess: () => {
+            scheduleBgRefresh();
+          }
+        });
+        return;
       }
+      if (PENDING_UNDO) flushPendingUndo();
       const snap = snapshotInit();
       if (INIT_CACHE) {
         if (type === 'LEAVE') {
           const idx = (INIT_CACHE.pendingVacations || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
           if (idx >= 0) {
-            const item = Object.assign({}, INIT_CACHE.pendingVacations[idx], { status: approved ? 'APPROVED' : 'REJECTED' });
+            const item = Object.assign({}, INIT_CACHE.pendingVacations[idx], { status: 'APPROVED' });
             INIT_CACHE.pendingVacations.splice(idx, 1);
             INIT_CACHE.processedLeaves = [item, ...(INIT_CACHE.processedLeaves || [])];
           }
@@ -2947,7 +3098,7 @@
         } else if (type === 'OT') {
           const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.request_id || o.ot_id || o.id) === String(id));
           if (idx >= 0) {
-            const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: approved ? 'APPROVED' : 'REJECTED' });
+            const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: 'APPROVED' });
             INIT_CACHE.pendingOTs.splice(idx, 1);
             INIT_CACHE.processedOTs = [item, ...(INIT_CACHE.processedOTs || [])];
           }
@@ -2959,7 +3110,7 @@
       }
       toast('บันทึกเรียบร้อยแล้ว', 'success');
       try {
-        await callSilent('adminDecideItem', type, id, approved, reason);
+        await callSilent('adminDecideItem', type, id, true, '');
         scheduleBgRefresh();
       } catch (err) {
         restoreInit(snap);
@@ -2968,6 +3119,7 @@
     }
 
     async function ackLeave(id) {
+      if (PENDING_UNDO) flushPendingUndo();
       const snap = snapshotInit();
       if (INIT_CACHE) {
         const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
@@ -2994,6 +3146,7 @@
         note = await modal({ title: 'รับทราบการลา (ไม่อนุมัติการใช้สิทธิ์)', body: 'ระบุหมายเหตุสั้นๆ เพื่อแจ้งพนักงานทาง LINE (เช่น เกินสิทธิ์ไม่มีใบรับรองแพทย์)', input: true, confirmText: 'ยืนยัน (ไม่อนุมัติใช้สิทธิ์)', confirmClass: 'btn-danger' });
         if (note === null) return;
       }
+      if (PENDING_UNDO) flushPendingUndo();
       const snap = snapshotInit();
       if (INIT_CACHE) {
         const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.request_id || l.leave_id || l.id) === String(id));
@@ -4231,23 +4384,32 @@
       };
     }
 
-    async function confirmDeleteHoliday(holidayDate, holidayName) {
-      const ok = await modal({
-        title: '🗑️ ลบวันหยุดนักขัตฤกษ์',
-        body: `ต้องการลบ "${holidayName}" (${thaiFullDate(holidayDate)}) ใช่หรือไม่? หากเดือนนั้นมีการคำนวณเวลาไว้แล้ว ระบบจะคำนวณให้ใหม่อัตโนมัติ`,
-        confirmText: 'ลบวันหยุด',
-        confirmClass: 'btn-danger'
+    function confirmDeleteHoliday(holidayDate, holidayName) {
+      let snap = null;
+      scheduleDeferredCommit({
+        message: `ลบวันหยุด "${holidayName || holidayDate}" แล้ว`,
+        applyOptimistic: () => {
+          snap = JSON.parse(JSON.stringify(HOLIDAYS_CACHE || []));
+          HOLIDAYS_CACHE = (HOLIDAYS_CACHE || []).filter(h => String(h.holiday_date) !== String(holidayDate));
+          populateHolidayYears();
+          renderHolidays();
+        },
+        rollback: () => {
+          HOLIDAYS_CACHE = snap || [];
+          populateHolidayYears();
+          renderHolidays();
+        },
+        commit: () => callSilent('adminDeleteHoliday', holidayDate),
+        onSuccess: res => {
+          if (res && Array.isArray(res.holidays) && !PENDING_UNDO) {
+            HOLIDAYS_CACHE = res.holidays;
+            populateHolidayYears();
+            renderHolidays();
+          }
+          invalidateTabCache();
+          if (String(holidayDate || '').slice(0, 7) === $('monthPicker').value) scheduleBgRefresh();
+        }
       });
-      if (!ok) return;
-      try {
-        const res = await call('adminDeleteHoliday', holidayDate);
-        HOLIDAYS_CACHE = res.holidays || [];
-        populateHolidayYears();
-        renderHolidays();
-        invalidateTabCache();
-        toast('ลบวันหยุดเรียบร้อย' + (res.recomputed ? ' และอัปเดตตารางเวลาของเดือนนั้นแล้ว' : ''), 'success');
-        if (holidayDate.slice(0, 7) === $('monthPicker').value) loadInit();
-      } catch (err) { toast(err.message, 'error'); }
     }
 
     /* ================= Frame Finding (ค่าหาโครง) & Site Measure (ค่าวัดหน้างาน) ================= */
@@ -4560,17 +4722,68 @@
       };
     }
 
-    async function confirmDeleteFrame(recordId) {
-      const ok = await modal({ title: '🗑️ ลบรายการค่าหาโครง', body: 'ต้องการลบรายการนี้และอัปเดตยอดใน Calculation ใช่หรือไม่?', confirmText: 'ลบรายการ', confirmClass: 'btn-danger' });
-      if (!ok) return;
-      try {
-        const res = await call('adminDeleteFrameFinding', recordId);
-        BONUS_DATA = res.data || BONUS_DATA;
-        setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
-        invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
-        renderBonuses();
-        toast('ลบรายการค่าหาโครงเรียบร้อย' + (res.synced ? ' และอัปเดตเข้า Calculation แล้ว' : ''), 'success');
-      } catch (err) { toast(err.message, 'error'); }
+    function rebuildBonusSummariesOptimistic() {
+      if (!BONUS_DATA) return;
+      const empMap = {};
+      (STATE.employees || []).forEach(e => { empMap[String(e.employee_id)] = e; });
+      const fMap = {};
+      (BONUS_DATA.frameFindings || []).forEach(r => {
+        const k = String(r.employee_id || r.code || r.name || '');
+        if (!fMap[k]) {
+          const e = empMap[String(r.employee_id)] || {};
+          fMap[k] = { employee_id: r.employee_id, code: r.code || e.code || '', name: r.name || e.name || '', nickname: r.nickname || e.nickname || '', count: 0, total: 0 };
+        }
+        fMap[k].count += 1;
+        fMap[k].total = Math.round((fMap[k].total + (Number(r.amount) || 0)) * 100) / 100;
+      });
+      BONUS_DATA.frameSummary = Object.values(fMap).sort((a, b) => b.total - a.total);
+
+      const mMap = {};
+      (BONUS_DATA.siteMeasures || []).forEach(r => {
+        (r.participants || []).forEach(p => {
+          const k = String(p.employee_id || p.code || p.name || '');
+          if (!mMap[k]) {
+            const e = empMap[String(p.employee_id)] || {};
+            mMap[k] = { employee_id: p.employee_id, code: p.code || e.code || '', name: p.name || e.name || '', nickname: p.nickname || e.nickname || '', count: 0, total: 0 };
+          }
+          mMap[k].count += 1;
+          mMap[k].total = Math.round((mMap[k].total + (Number(p.amount) || 0)) * 100) / 100;
+        });
+      });
+      BONUS_DATA.measureSummary = Object.values(mMap).sort((a, b) => b.total - a.total);
+    }
+
+    function confirmDeleteFrame(recordId) {
+      const ym = $('monthPicker').value;
+      const rec = (BONUS_DATA && BONUS_DATA.frameFindings || []).find(x => String(x.record_id) === String(recordId));
+      const label = rec ? (rec.customer_name || rec.bill_no || rec.name || recordId) : recordId;
+      let snap = null;
+      scheduleDeferredCommit({
+        message: `ลบค่าหาโครง "${label}" แล้ว`,
+        applyOptimistic: () => {
+          snap = JSON.parse(JSON.stringify(BONUS_DATA));
+          BONUS_DATA.frameFindings = (BONUS_DATA.frameFindings || []).filter(x => String(x.record_id) !== String(recordId));
+          rebuildBonusSummariesOptimistic();
+          setTabCache(ym, 'bonuses', BONUS_DATA);
+          renderBonuses();
+        },
+        rollback: () => {
+          if (snap) {
+            BONUS_DATA = snap;
+            setTabCache(ym, 'bonuses', BONUS_DATA);
+            renderBonuses();
+          }
+        },
+        commit: () => callSilent('adminDeleteFrameFinding', recordId),
+        onSuccess: res => {
+          if (res && res.data && $('monthPicker').value === ym && !PENDING_UNDO) {
+            BONUS_DATA = res.data;
+            setTabCache(ym, 'bonuses', BONUS_DATA);
+            renderBonuses();
+          }
+          invalidateTabCache(ym, ['payroll', 'accounting']);
+        }
+      });
     }
 
     async function submitSiteMeasure() {
@@ -4701,17 +4914,37 @@
       renderEditSmPicker();
     }
 
-    async function confirmDeleteMeasure(recordId) {
-      const ok = await modal({ title: '🗑️ ลบรายการค่าวัดหน้างาน', body: 'ต้องการลบรายการนี้และอัปเดตยอดใน Calculation ใช่หรือไม่?', confirmText: 'ลบรายการ', confirmClass: 'btn-danger' });
-      if (!ok) return;
-      try {
-        const res = await call('adminDeleteSiteMeasure', recordId);
-        BONUS_DATA = res.data || BONUS_DATA;
-        setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
-        invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
-        renderBonuses();
-        toast('ลบรายการค่าวัดหน้างานเรียบร้อย' + (res.synced ? ' และอัปเดตเข้า Calculation แล้ว' : ''), 'success');
-      } catch (err) { toast(err.message, 'error'); }
+    function confirmDeleteMeasure(recordId) {
+      const ym = $('monthPicker').value;
+      const rec = (BONUS_DATA && BONUS_DATA.siteMeasures || []).find(x => String(x.record_id) === String(recordId));
+      const label = rec ? (rec.customer_name || rec.bill_no || recordId) : recordId;
+      let snap = null;
+      scheduleDeferredCommit({
+        message: `ลบค่าวัดหน้างาน "${label}" แล้ว`,
+        applyOptimistic: () => {
+          snap = JSON.parse(JSON.stringify(BONUS_DATA));
+          BONUS_DATA.siteMeasures = (BONUS_DATA.siteMeasures || []).filter(x => String(x.record_id) !== String(recordId));
+          rebuildBonusSummariesOptimistic();
+          setTabCache(ym, 'bonuses', BONUS_DATA);
+          renderBonuses();
+        },
+        rollback: () => {
+          if (snap) {
+            BONUS_DATA = snap;
+            setTabCache(ym, 'bonuses', BONUS_DATA);
+            renderBonuses();
+          }
+        },
+        commit: () => callSilent('adminDeleteSiteMeasure', recordId),
+        onSuccess: res => {
+          if (res && res.data && $('monthPicker').value === ym && !PENDING_UNDO) {
+            BONUS_DATA = res.data;
+            setTabCache(ym, 'bonuses', BONUS_DATA);
+            renderBonuses();
+          }
+          invalidateTabCache(ym, ['payroll', 'accounting']);
+        }
+      });
     }
 
     /* ================= Monthly Commission (ค่าคอมมิชชั่น) ================= */
@@ -6569,7 +6802,7 @@
     let _lastAutoRefreshAt = Date.now();
     let _autoRefreshing = false;
     async function silentAutoRefresh() {
-      if (_autoRefreshing || !SECRET || document.hidden) return;
+      if (_autoRefreshing || !SECRET || document.hidden || PENDING_UNDO) return;
       if ($('appView').classList.contains('hidden')) return;
       if ($('modalRoot') && $('modalRoot').innerHTML.trim()) return;
       const safeTabs = ['overview', 'pending', 'matrix', 'person'];

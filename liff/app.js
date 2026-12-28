@@ -69,6 +69,10 @@ function ensureFreshToken() {
   ID_TOKEN = liff.getIDToken();
 }
 
+function buildApiBody(action, payload = {}) {
+  return { action, id_token: ID_TOKEN, payload };
+}
+
 async function callApi(action, payload = {}) {
   ensureFreshToken();
   let res;
@@ -76,7 +80,7 @@ async function callApi(action, payload = {}) {
     res = await fetch(window.HOMESTEEL_CONFIG.GAS_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, id_token: ID_TOKEN, payload })
+      body: JSON.stringify(buildApiBody(action, payload))
     });
   } catch (e) {
     throw new Error('เชื่อมต่ออินเทอร์เน็ตไม่สำเร็จ รบกวนตรวจสอบสัญญาณแล้วลองใหม่อีกครั้งนะครับ');
@@ -94,6 +98,100 @@ async function callApi(action, payload = {}) {
   }
   return data;
 }
+
+/* ================= Deferred Commit + 6s Undo Snackbar ================= */
+let PENDING_UNDO = null;
+const UNDO_DELAY_MS = 6000;
+
+function hideUndoSnackbar() {
+  const root = $('undoSnackbarRoot');
+  if (root) root.innerHTML = '';
+}
+
+function showUndoSnackbar(message, durationMs) {
+  const root = $('undoSnackbarRoot');
+  if (!root) return;
+  root.innerHTML = `<div class="undo-snackbar" role="status" aria-live="polite" style="--undo-ms:${Number(durationMs) || UNDO_DELAY_MS}ms">
+    <div class="undo-snackbar-row">
+      <div class="undo-snackbar-msg">${esc(message)}</div>
+      <button type="button" class="undo-snackbar-btn" data-act="undo-commit">↩️ เลิกทำ</button>
+    </div>
+    <div class="undo-snackbar-bar"><div class="undo-snackbar-bar-fill"></div></div>
+  </div>`;
+}
+
+function cancelPendingUndo() {
+  if (!PENDING_UNDO) return;
+  const pending = PENDING_UNDO;
+  PENDING_UNDO = null;
+  clearTimeout(pending.timerId);
+  hideUndoSnackbar();
+  try {
+    if (typeof pending.rollback === 'function') pending.rollback();
+  } catch (_) {}
+  toast('เลิกทำเรียบร้อยแล้ว');
+}
+
+function flushPendingUndo(useKeepalive = false) {
+  if (!PENDING_UNDO) return;
+  const pending = PENDING_UNDO;
+  PENDING_UNDO = null;
+  clearTimeout(pending.timerId);
+  hideUndoSnackbar();
+
+  if (useKeepalive) {
+    try {
+      if (typeof liff !== 'undefined' && typeof liff.getIDToken === 'function') {
+        const tok = liff.getIDToken();
+        if (tok) ID_TOKEN = tok;
+      }
+    } catch (_) {}
+    try {
+      const apiUrl = window.HOMESTEEL_CONFIG && window.HOMESTEEL_CONFIG.GAS_API_URL;
+      if (apiUrl) {
+        fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(buildApiBody(pending.action, pending.payload)),
+          keepalive: true
+        }).catch(() => {});
+      }
+    } catch (_) {}
+    return;
+  }
+
+  callApi(pending.action, pending.payload).then(res => {
+    if (!PENDING_UNDO && typeof pending.onSuccess === 'function') pending.onSuccess(res);
+  }).catch(err => {
+    try {
+      if (typeof pending.rollback === 'function') pending.rollback();
+    } catch (_) {}
+    toast((err && err.message) || 'บันทึกไม่สำเร็จ', true);
+  });
+}
+
+function scheduleDeferredCommit({ message, action, payload, applyOptimistic, rollback, onSuccess }) {
+  if (PENDING_UNDO) flushPendingUndo(false);
+  if (typeof applyOptimistic === 'function') applyOptimistic();
+  const timerId = setTimeout(() => {
+    if (PENDING_UNDO && PENDING_UNDO.timerId === timerId) {
+      flushPendingUndo(false);
+    }
+  }, UNDO_DELAY_MS);
+  PENDING_UNDO = {
+    timerId,
+    action,
+    payload,
+    rollback,
+    onSuccess
+  };
+  showUndoSnackbar(message, UNDO_DELAY_MS);
+}
+
+window.addEventListener('pagehide', () => flushPendingUndo(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushPendingUndo(true);
+});
 
 /* ================= Init ================= */
 async function init() {
@@ -193,6 +291,9 @@ document.addEventListener('click', e => {
   if (!actEl) return;
   const d = actEl.dataset;
   switch (d.act) {
+    case 'undo-commit':
+      cancelPendingUndo();
+      break;
     case 'cancel-req':
       cancelMyRequest(d.kind, d.id, d.label);
       break;
@@ -503,6 +604,7 @@ function compressImage(file) {
 
 async function submitLeave(e) {
   e.preventDefault();
+  flushPendingUndo(false);
   const type = radioVal('leaveType');
   const mode = type === 'ลาพักร้อน' ? 'FULL_DAY' : radioVal('durationMode');
   const start = $('leaveStart').value;
@@ -801,6 +903,7 @@ function renderJobSuggest() {
 
 async function submitOT(e) {
   e.preventDefault();
+  flushPendingUndo(false);
   const otDate = $('otDate').value;
   const job = $('otJob').value.trim();
   const reason = $('otReason').value.trim();
@@ -908,6 +1011,7 @@ function onMsTypeChange() {
 
 async function submitMissedScan(e) {
   e.preventDefault();
+  flushPendingUndo(false);
   const workDate = $('msDate').value;
   if (!workDate || workDate > todayIso()) {
     toast('ไม่สามารถแจ้งไม่ได้สแกนนิ้วล่วงหน้าสำหรับวันในอนาคตได้ครับ', true);
@@ -1185,23 +1289,27 @@ async function cancelMyRequest(kind, requestId, label) {
     confirmClass: 'btn-danger'
   });
   if (reason === null) return;
-  const targetArr = isOt ? (DATA.ots || []) : (DATA.leaves || []);
-  const prevStatusMap = new Map();
-  targetArr.forEach(item => {
-    if (item.request_id === requestId) {
-      prevStatusMap.set(item, item.status);
-      item.status = 'CANCELLED';
-    }
-  });
-  renderHistory();
-  toast('ยกเลิกรายการเรียบร้อยครับ');
   const action = isOt ? 'liff_cancel_ot' : 'liff_cancel_leave';
-  callApi(action, { request_id: requestId, reason: String(reason || '').trim() }).then(() => {
-    loadData();
-  }).catch(err => {
-    prevStatusMap.forEach((oldStatus, item) => { item.status = oldStatus; });
-    renderHistory();
-    toast(err.message || 'ยกเลิกไม่สำเร็จ', true);
+  const prevStatusMap = new Map();
+  scheduleDeferredCommit({
+    message: isOt ? 'ยกเลิกคำขอโอทีแล้ว' : 'ยกเลิกใบลาแล้ว',
+    action,
+    payload: { request_id: requestId, reason: String(reason || '').trim() },
+    applyOptimistic: () => {
+      const targetArr = isOt ? (DATA.ots || []) : (DATA.leaves || []);
+      targetArr.forEach(item => {
+        if (item.request_id === requestId) {
+          prevStatusMap.set(item, item.status);
+          item.status = 'CANCELLED';
+        }
+      });
+      renderHistory();
+    },
+    rollback: () => {
+      prevStatusMap.forEach((oldStatus, item) => { item.status = oldStatus; });
+      renderHistory();
+    },
+    onSuccess: () => { if (!PENDING_UNDO) loadData(); }
   });
 }
 
@@ -1348,33 +1456,64 @@ async function openAttachmentPreview(fileId, title) {
 }
 
 async function decideItem(type, id, approved, label) {
-  let reason = '';
   const prefix = label ? `${label}\n` : '';
   if (approved) {
     const ok = await sheet({ title: 'ยืนยันการอนุมัติ', body: `${prefix}ระบบจะแจ้งผลให้พนักงานทราบทาง LINE ทันทีครับ`, confirmText: '✓ อนุมัติ', confirmClass: 'btn-approve' });
     if (!ok) return;
-  } else {
-    reason = await sheet({ title: 'ไม่อนุมัติรายการนี้', body: `${prefix}ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงาน (ไม่บังคับ)`, input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
-    if (reason === null) return;
-  }
-  const prevOts = (DATA.pending_ots || []).slice();
-  const prevVacs = (DATA.pending_vacations || []).slice();
-  if (type === 'OT') DATA.pending_ots = prevOts.filter(o => o.request_id !== id);
-  else DATA.pending_vacations = prevVacs.filter(l => l.request_id !== id);
-  renderApprovals();
-  toast(approved ? 'อนุมัติเรียบร้อยแล้ว' : 'บันทึกไม่อนุมัติเรียบร้อยแล้ว');
-
-  callApi('liff_decide', { target_type: type, target_id: id, approved, reject_reason: reason }).then(() => {
-    loadData();
-  }).catch(err => {
-    if (type === 'OT') DATA.pending_ots = prevOts;
-    else DATA.pending_vacations = prevVacs;
+    flushPendingUndo(false);
+    const prevOts = (DATA.pending_ots || []).slice();
+    const prevVacs = (DATA.pending_vacations || []).slice();
+    if (type === 'OT') DATA.pending_ots = prevOts.filter(o => o.request_id !== id);
+    else DATA.pending_vacations = prevVacs.filter(l => l.request_id !== id);
     renderApprovals();
-    toast(err.message || 'บันทึกไม่สำเร็จ', true);
+    toast('อนุมัติเรียบร้อยแล้ว');
+
+    callApi('liff_decide', { target_type: type, target_id: id, approved: true, reject_reason: '' }).then(() => {
+      loadData();
+    }).catch(err => {
+      if (type === 'OT') DATA.pending_ots = prevOts;
+      else DATA.pending_vacations = prevVacs;
+      renderApprovals();
+      toast(err.message || 'บันทึกไม่สำเร็จ', true);
+    });
+    return;
+  }
+
+  const reason = await sheet({ title: 'ไม่อนุมัติรายการนี้', body: `${prefix}ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงาน (ไม่บังคับ)`, input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
+  if (reason === null) return;
+  let removedItem = null;
+  let removedIdx = -1;
+  const key = type === 'OT' ? 'pending_ots' : 'pending_vacations';
+  scheduleDeferredCommit({
+    message: type === 'OT' ? 'ไม่อนุมัติโอทีแล้ว' : 'ไม่อนุมัติใบลาแล้ว',
+    action: 'liff_decide',
+    payload: { target_type: type, target_id: id, approved: false, reject_reason: reason },
+    applyOptimistic: () => {
+      const list = DATA[key] || [];
+      removedIdx = list.findIndex(item => item.request_id === id);
+      if (removedIdx !== -1) {
+        removedItem = list[removedIdx];
+        DATA[key] = list.filter(item => item.request_id !== id);
+      }
+      renderApprovals();
+    },
+    rollback: () => {
+      if (removedItem) {
+        const list = (DATA[key] || []).slice();
+        if (!list.some(item => item.request_id === id)) {
+          const idx = Math.min(Math.max(0, removedIdx), list.length);
+          list.splice(idx, 0, removedItem);
+          DATA[key] = list;
+        }
+      }
+      renderApprovals();
+    },
+    onSuccess: () => { if (!PENDING_UNDO) loadData(); }
   });
 }
 
 async function ackItem(requestId) {
+  flushPendingUndo(false);
   const prevUnack = (DATA.unack_leaves || []).slice();
   DATA.unack_leaves = prevUnack.filter(l => l.request_id !== requestId);
   renderApprovals();
@@ -1414,6 +1553,7 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
   initTime24Pickers(root);
   $('liffOtCancel').onclick = () => { root.innerHTML = ''; };
   $('liffOtOk').onclick = async () => {
+    flushPendingUndo(false);
     const otPayload = {
       target_type: 'OT',
       target_id: id,
@@ -1438,7 +1578,6 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
 }
 
 async function decideSickItem(requestId, allowBenefit, label) {
-  let note = '';
   const prefix = label ? `${label}\n` : '';
   if (allowBenefit) {
     const ok = await sheet({
@@ -1448,26 +1587,56 @@ async function decideSickItem(requestId, allowBenefit, label) {
       confirmClass: 'btn-approve'
     });
     if (!ok) return;
-  } else {
-    note = await sheet({
-      title: 'รับทราบแต่ไม่อนุมัติการใช้สิทธิ์',
-      body: `${prefix}ระบุหมายเหตุสั้นๆ เพื่อแจ้งพนักงาน (เช่น ใช้สิทธิ์ไม่มีใบรับรองแพทย์ครบเดือนแล้ว)`,
-      input: true,
-      placeholder: 'เช่น เกินสิทธิ์ลาป่วยแบบไม่มีใบรับรองแพทย์',
-      confirmText: '⚠️ ยืนยัน',
-      confirmClass: 'btn-danger'
-    });
-    if (note === null) return;
-  }
-  const prevUnack = (DATA.unack_leaves || []).slice();
-  DATA.unack_leaves = prevUnack.filter(l => l.request_id !== requestId);
-  renderApprovals();
-  toast('บันทึกผลการพิจารณาเรียบร้อยแล้ว');
-  callApi('liff_decide_sick', { request_id: requestId, allow_benefit: allowBenefit, note: note }).then(() => {
-    loadData();
-  }).catch(err => {
-    DATA.unack_leaves = prevUnack;
+    flushPendingUndo(false);
+    const prevUnack = (DATA.unack_leaves || []).slice();
+    DATA.unack_leaves = prevUnack.filter(l => l.request_id !== requestId);
     renderApprovals();
-    toast(err.message || 'บันทึกไม่สำเร็จ', true);
+    toast('บันทึกผลการพิจารณาเรียบร้อยแล้ว');
+    callApi('liff_decide_sick', { request_id: requestId, allow_benefit: true, note: '' }).then(() => {
+      loadData();
+    }).catch(err => {
+      DATA.unack_leaves = prevUnack;
+      renderApprovals();
+      toast(err.message || 'บันทึกไม่สำเร็จ', true);
+    });
+    return;
+  }
+
+  const note = await sheet({
+    title: 'รับทราบแต่ไม่อนุมัติการใช้สิทธิ์',
+    body: `${prefix}ระบุหมายเหตุสั้นๆ เพื่อแจ้งพนักงาน (เช่น ใช้สิทธิ์ไม่มีใบรับรองแพทย์ครบเดือนแล้ว)`,
+    input: true,
+    placeholder: 'เช่น เกินสิทธิ์ลาป่วยแบบไม่มีใบรับรองแพทย์',
+    confirmText: '⚠️ ยืนยัน',
+    confirmClass: 'btn-danger'
+  });
+  if (note === null) return;
+  let removedItem = null;
+  let removedIdx = -1;
+  scheduleDeferredCommit({
+    message: 'บันทึกไม่อนุมัติใช้สิทธิ์ลาป่วยแล้ว',
+    action: 'liff_decide_sick',
+    payload: { request_id: requestId, allow_benefit: false, note: note },
+    applyOptimistic: () => {
+      const list = DATA.unack_leaves || [];
+      removedIdx = list.findIndex(item => item.request_id === requestId);
+      if (removedIdx !== -1) {
+        removedItem = list[removedIdx];
+        DATA.unack_leaves = list.filter(item => item.request_id !== requestId);
+      }
+      renderApprovals();
+    },
+    rollback: () => {
+      if (removedItem) {
+        const list = (DATA.unack_leaves || []).slice();
+        if (!list.some(item => item.request_id === requestId)) {
+          const idx = Math.min(Math.max(0, removedIdx), list.length);
+          list.splice(idx, 0, removedItem);
+          DATA.unack_leaves = list;
+        }
+      }
+      renderApprovals();
+    },
+    onSuccess: () => { if (!PENDING_UNDO) loadData(); }
   });
 }

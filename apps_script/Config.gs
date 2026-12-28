@@ -43,21 +43,25 @@ const DEFAULT_SETTINGS = {
   AUTO_ABSENT_LINE_NOTIFY: 'FALSE'
 };
 
+let _MEM_CFG = null;
+
 /**
- * ดึงค่า Config จาก Script Properties
+ * ดึงค่า Config จาก Script Properties (memoized ต่อ 1 request)
  * (เก็บความลับทั้งหมดใน Script Properties ห้าม hardcode ลงโค้ด)
  */
 function getAppConfig() {
-  const props = PropertiesService.getScriptProperties();
-  return {
-    SHEET_ID: props.getProperty('SHEET_ID') || '',
-    PAYROLL_SHEET_ID: props.getProperty('PAYROLL_SHEET_ID') || '',
-    DRIVE_FOLDER_ID: props.getProperty('DRIVE_FOLDER_ID') || '',
-    LINE_CHANNEL_ID: props.getProperty('LINE_CHANNEL_ID') || '',
-    LINE_CHANNEL_ACCESS_TOKEN: props.getProperty('LINE_CHANNEL_ACCESS_TOKEN') || '',
-    API_SECRET: props.getProperty('API_SECRET') || '',
-    ADMIN_SECRET: props.getProperty('ADMIN_SECRET') || '',
-    INTERNAL_PROXY_SECRET: props.getProperty('INTERNAL_PROXY_SECRET') || '',
-    LIFF_URL: props.getProperty('LIFF_URL') || ''
+  if (_MEM_CFG) return _MEM_CFG;
+  const all = PropertiesService.getScriptProperties().getProperties();
+  _MEM_CFG = {
+    SHEET_ID: all.SHEET_ID || '',
+    PAYROLL_SHEET_ID: all.PAYROLL_SHEET_ID || '',
+    DRIVE_FOLDER_ID: all.DRIVE_FOLDER_ID || '',
+    LINE_CHANNEL_ID: all.LINE_CHANNEL_ID || '',
+    LINE_CHANNEL_ACCESS_TOKEN: all.LINE_CHANNEL_ACCESS_TOKEN || '',
+    API_SECRET: all.API_SECRET || '',
+    ADMIN_SECRET: all.ADMIN_SECRET || '',
+    INTERNAL_PROXY_SECRET: all.INTERNAL_PROXY_SECRET || '',
+    LIFF_URL: all.LIFF_URL || ''
   };
+  return _MEM_CFG;
 }

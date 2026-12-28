@@ -678,9 +678,16 @@ function recomputeDailyForMonth(yearMonth) {
       const pid = periodIdx >= 0 ? String(r[periodIdx] || '') : '';
       return wd && !isDateInRange(wd, startDate, endDate) && pid !== yearMonth;
     });
-    sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
   }
-  repoWriteRowsAt(sheet, 2, keep.concat(newRows));
+  const allRows = keep.concat(newRows);
+  if (allRows.length > 0) {
+    repoWriteRowsAt(sheet, 2, allRows);
+  }
+  const newLastRow = 1 + allRows.length;
+  if (lastRow > newLastRow) {
+    sheet.getRange(newLastRow + 1, 1, lastRow - newLastRow, headers.length).clearContent();
+    repoInvalidateMemCache(SHEETS.ATTENDANCE_DAILY);
+  }
 
   return { rowsGenerated: newRows.length };
 }
@@ -1641,6 +1648,7 @@ function addHoliday(holidayDate, holidayName, actor) {
   if (existing) throw new Error('วันที่ ' + dateStr + ' มีอยู่ในรายการวันหยุดแล้วครับ (สามารถกดแก้ไขแทนได้)');
 
   repoAppendRow(SHEETS.HOLIDAYS, { holiday_date: dateStr, holiday_name: nameStr });
+  repoClearCache();
   repoAppendAuditLog(actor || 'admin', 'ADD_HOLIDAY', SHEETS.HOLIDAYS, dateStr, null,
     { holiday_date: dateStr, holiday_name: nameStr }, 'เพิ่มวันหยุดนักขัตฤกษ์จาก Dashboard');
 
@@ -1666,6 +1674,7 @@ function updateHoliday(oldDate, newDate, newName, actor) {
   const before = { holiday_date: target.holiday_date, holiday_name: target.holiday_name };
   const after = { holiday_date: newStr, holiday_name: nameStr };
   repoUpdateRow(SHEETS.HOLIDAYS, target._rowIndex, after);
+  repoClearCache();
   repoAppendAuditLog(actor || 'admin', 'UPDATE_HOLIDAY', SHEETS.HOLIDAYS, newStr, before, after, 'แก้ไขวันหยุดนักขัตฤกษ์จาก Dashboard');
 
   const months = {};
@@ -1683,6 +1692,7 @@ function deleteHoliday(holidayDate, actor) {
   if (!target) throw new Error('ไม่พบวันหยุดวันที่ ' + dateStr + ' ในระบบครับ');
 
   repoDeleteRow(SHEETS.HOLIDAYS, target._rowIndex);
+  repoClearCache();
   repoAppendAuditLog(actor || 'admin', 'DELETE_HOLIDAY', SHEETS.HOLIDAYS, dateStr,
     { holiday_date: target.holiday_date, holiday_name: target.holiday_name }, null, 'ลบวันหยุดนักขัตฤกษ์จาก Dashboard');
 
@@ -1703,9 +1713,11 @@ function sendAbsentLineReminders(yearMonth, targetItems, actor) {
   }
 
   const seen = {};
-  let sentCount = 0;
+  const batchMessages = [];
+  const auditLogs = [];
   let skippedNoLine = 0;
   const skippedNames = [];
+  const tsNow = nowStr();
 
   items.forEach(it => {
     const empId = String(it.employee_id || '').trim();
@@ -1715,20 +1727,36 @@ function sendAbsentLineReminders(yearMonth, targetItems, actor) {
     if (seen[key]) return;
     seen[key] = true;
 
-    const detail = it.detail || (it.code === 'ODD_SCAN' ? 'พบการสแกนนิ้วไม่ครบ (เข้าหรือออกขาดหาย)' : 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ');
-    const res = notifyEmployeeAbsentReminder(empId, wd, detail);
-    if (res && res.sent) {
-      sentCount++;
-      repoAppendAuditLog(actor || 'ADMIN', 'ABSENT_LINE_REMINDER', SHEETS.ATTENDANCE_DAILY, key,
-        null, { employee_id: empId, work_date: wd, detail: detail }, 'ส่ง LINE เตือนพนักงานกรณีขาดงาน/ลืมสแกน');
-    } else {
+    const emp = repoFindEmployeeById(empId);
+    if (!emp || !emp.line_user_id) {
       skippedNoLine++;
       skippedNames.push(it.name || ('#' + empId));
+      return;
     }
+
+    const detail = it.detail || (it.code === 'ODD_SCAN' ? 'พบการสแกนนิ้วไม่ครบ (เข้าหรือออกขาดหาย)' : 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ');
+    const msg = buildAbsentReminderText(empId, emp.name, wd, detail);
+    batchMessages.push({ to: emp.line_user_id, text: msg });
+    auditLogs.push({
+      log_id: generateId('LOG'),
+      timestamp: tsNow,
+      who: actor || 'ADMIN',
+      action: 'ABSENT_LINE_REMINDER',
+      target_table: SHEETS.ATTENDANCE_DAILY,
+      target_id: key,
+      before: '',
+      after: JSON.stringify({ employee_id: empId, work_date: wd, detail: detail }),
+      reason: 'ส่ง LINE เตือนพนักงานกรณีขาดงาน/ลืมสแกน'
+    });
   });
 
+  if (batchMessages.length) {
+    sendLinePushBatch(batchMessages);
+    withScriptLock(() => repoAppendBulk(SHEETS.AUDIT_LOG, auditLogs));
+  }
+
   return {
-    sentCount: sentCount,
+    sentCount: batchMessages.length,
     skippedNoLine: skippedNoLine,
     skippedNames: skippedNames
   };

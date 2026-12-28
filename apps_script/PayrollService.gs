@@ -23,12 +23,37 @@ function normEmpCode(v) {
   return s.replace(/^0+/, '') || s;
 }
 
+var _MEM_PAYROLL_DB = null;
+var _MEM_PAYROLL_DB_ID = '';
+var _MEM_SHEET_ENSURED = {};
+
+function _isSheetSchemaCached(key) {
+  if (_MEM_SHEET_ENSURED[key]) return true;
+  try {
+    if (CacheService.getScriptCache().get('schema_ready_' + key) === '1') {
+      _MEM_SHEET_ENSURED[key] = true;
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function _markSheetSchemaCached(key) {
+  _MEM_SHEET_ENSURED[key] = true;
+  try { CacheService.getScriptCache().put('schema_ready_' + key, '1', 3600); } catch (_) {}
+}
+
 function getPayrollDb() {
   const cfg = getAppConfig();
   if (!cfg.PAYROLL_SHEET_ID) {
     throw new Error('ยังไม่ได้ตั้งค่า PAYROLL_SHEET_ID ใน Script Properties (นำ ID ของ Google Sheet เงินเดือนมาใส่ก่อนครับ)');
   }
-  return SpreadsheetApp.openById(cfg.PAYROLL_SHEET_ID);
+  if (_MEM_PAYROLL_DB && _MEM_PAYROLL_DB_ID === cfg.PAYROLL_SHEET_ID) {
+    return _MEM_PAYROLL_DB;
+  }
+  _MEM_PAYROLL_DB = SpreadsheetApp.openById(cfg.PAYROLL_SHEET_ID);
+  _MEM_PAYROLL_DB_ID = cfg.PAYROLL_SHEET_ID;
+  return _MEM_PAYROLL_DB;
 }
 
 /**
@@ -237,11 +262,14 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
     byEmp[key].days.push(r);
   });
 
-  tcSheet.clearContents();
+  const oldTcLastRow = tcSheet.getLastRow();
   if (tcData.length > tcSheet.getMaxRows()) {
     tcSheet.insertRowsAfter(tcSheet.getMaxRows(), tcData.length - tcSheet.getMaxRows());
   }
   tcSheet.getRange(1, 1, tcData.length, tcHeaders.length).setValues(tcData);
+  if (oldTcLastRow > tcData.length) {
+    tcSheet.getRange(tcData.length + 1, 1, oldTcLastRow - tcData.length, Math.max(tcHeaders.length, tcSheet.getLastColumn())).clearContent();
+  }
 
   // 2) ส่งสรุปรายคนตรงเข้าชีต Calculation (โครงสร้างใหม่ A-AG) + เพิ่มพนักงานใหม่ที่เป็น ACTIVE ให้อัตโนมัติ
   let calcUpdated = 0;
@@ -430,13 +458,14 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
     }
   }
 
-  // ซิงก์ยอดรวม ค่าวัดหน้างาน (N), ค่าหาโครง (O), ค่าคอมมิชชั่น (M), และอัปเดต สรุปบัญชีเงินเดือน
+  // ซิงก์ยอดรวม ค่าวัดหน้างาน (N), ค่าหาโครง (O), ค่าคอมมิชชั่น (M), และอัปเดต สรุปบัญชีเงินเดือน + PVD/YTD (อ่าน payrollData ครั้งเดียว)
   syncBonusTotalsToCalculation(yearMonth);
   syncCommissionToCalculation(yearMonth);
   SpreadsheetApp.flush();
-  updateMonthlyAccountingSummary(yearMonth, actor);
-  try { upsertPvdLedgerForMonth(yearMonth, actor); } catch (e) { Logger.log('upsertPvdLedgerForMonth skip: ' + e.message); }
-  try { upsertYtdLedgerForMonth(yearMonth, actor); } catch (e) { Logger.log('upsertYtdLedgerForMonth skip: ' + e.message); }
+  const payrollData = getPayrollDashboardData(yearMonth, true);
+  updateMonthlyAccountingSummary(yearMonth, actor, { precomputedPayrollData: payrollData });
+  try { upsertPvdLedgerForMonth(yearMonth, actor, payrollData); } catch (e) { Logger.log('upsertPvdLedgerForMonth skip: ' + e.message); }
+  try { upsertYtdLedgerForMonth(yearMonth, actor, payrollData); } catch (e) { Logger.log('upsertYtdLedgerForMonth skip: ' + e.message); }
 
   repoAppendAuditLog(actor || 'admin', 'SYNC_PAYROLL', 'Calculation', yearMonth,
     null, { timeClockRows: tcData.length - 1, calcUpdated: calcUpdated, calcAdded: calcAdded }, 'ส่งข้อมูลเวลาเข้า Calculation + Time Clock');
@@ -447,13 +476,21 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
 /**
  * อ่านข้อมูลสรุปเงินเดือนและสลิปจากชีต Calculation (รองรับโครงสร้างใหม่ A-AG และแจ้งเตือนถ้ายังเป็นโครงสร้างเก่า)
  */
-function getPayrollDashboardData(yearMonth) {
+function getPayrollDashboardData(yearMonth, skipLogo) {
   const payrollSs = getPayrollDb();
   const sheet = payrollSs.getSheetByName('Calculation');
   if (!sheet) throw new Error('ไม่พบชีต "Calculation" ใน Google Sheet เงินเดือนครับ');
 
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return { sheetUrl: payrollSs.getUrl(), isCleanLayout: true, periodTitle: '', employees: [] };
+  if (lastRow < 2) {
+    return {
+      sheetUrl: payrollSs.getUrl(),
+      isCleanLayout: true,
+      periodTitle: '',
+      logoDataUrl: skipLogo ? '' : (typeof COMPANY_LOGO_DATA_URL !== 'undefined' ? COMPANY_LOGO_DATA_URL : ''),
+      employees: []
+    };
+  }
 
   const isCleanLayout = String(sheet.getRange(1, 7).getValue()).indexOf('วันมาทำงาน') !== -1;
   const maxCol = isCleanLayout ? 33 : Math.min(sheet.getLastColumn(), 63);
@@ -610,7 +647,7 @@ function getPayrollDashboardData(yearMonth) {
     sheetUrl: payrollSs.getUrl(),
     isCleanLayout: isCleanLayout,
     periodTitle: isCleanLayout ? '' : String(values[0][6] || ''),
-    logoDataUrl: typeof COMPANY_LOGO_DATA_URL !== 'undefined' ? COMPANY_LOGO_DATA_URL : '',
+    logoDataUrl: skipLogo ? '' : (typeof COMPANY_LOGO_DATA_URL !== 'undefined' ? COMPANY_LOGO_DATA_URL : ''),
     holidays: Array.from(repoGetHolidaySet()),
     employees: employees
   };
@@ -671,14 +708,28 @@ function updatePayrollCalculationRow(rowIndex, updates, actor) {
 
   const before = {};
   const after = {};
+  const minCol = 6;
+  const maxCol = isCleanLayout ? 30 : 56;
+  const rowRange = sheet.getRange(rowIndex, minCol, 1, maxCol - minCol + 1);
+  const vals = rowRange.getValues()[0];
+  const forms = rowRange.getFormulas()[0];
+  const merged = vals.map((v, idx) => forms[idx] || v);
+  let dirty = false;
   Object.keys(colMap).forEach(key => {
     if (updates[key] !== undefined && updates[key] !== '') {
-      const cell = sheet.getRange(rowIndex, colMap[key]);
-      before[key] = cell.getValue();
+      const offset = colMap[key] - minCol;
+      before[key] = vals[offset];
       const val = Number(updates[key]);
-      if (!isNaN(val)) { cell.setValue(val); after[key] = val; }
+      if (!isNaN(val)) {
+        merged[offset] = val;
+        after[key] = val;
+        dirty = true;
+      }
     }
   });
+  if (dirty) {
+    rowRange.setValues([merged]);
+  }
 
   SpreadsheetApp.flush();
   try { CacheService.getScriptCache().remove('cache_base_salary_map'); } catch (_) {}
@@ -1390,44 +1441,65 @@ function savePvdRates(updatesList, actor, yearMonth) {
     throw new Error('ชีต Calculation ยังไม่ใช่โครงสร้างใหม่ครับ');
   }
 
-  const empRows = repoReadAll(SHEETS.EMPLOYEES).rows;
+  const lastRow = sheet.getLastRow();
+  const codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const pvdCol = sheet.getRange(2, 21, lastRow - 1, 1).getValues(); // คอลัมน์ U (% กองทุนสำรองฯ)
+
+  const empTable = repoReadAll(SHEETS.EMPLOYEES);
+  const empRows = empTable.rows;
   const empByCode = {};
   empRows.forEach(e => {
     const k = normEmpCode(e.code || e.employee_id);
     if (k) empByCode[k] = e;
   });
+  const empPvdColIdx = empTable.headers.indexOf('pvd_rate');
+  const empSheetLastRow = empTable.sheet.getLastRow();
+  const empPvdCol = (empPvdColIdx !== -1 && empSheetLastRow >= 2)
+    ? empTable.sheet.getRange(2, empPvdColIdx + 1, empSheetLastRow - 1, 1).getValues()
+    : null;
 
   const changed = [];
+  let calcDirty = false;
+  let empDirty = false;
   updatesList.forEach(item => {
     const rIdx = Number(item.rowIndex);
-    if (!rIdx || rIdx < 2) return;
+    if (!rIdx || rIdx < 2 || rIdx > lastRow) return;
+    const arrIdx = rIdx - 2;
     const pct = Math.max(0, Math.min(15, Number(item.pvd_pct) || 0));
     const dec = Math.round(pct * 100) / 10000; // เช่น 3 -> 0.03, 2.5 -> 0.025
-    const cell = sheet.getRange(rIdx, 21); // คอลัมน์ U (% กองทุนสำรองฯ)
-    const oldVal = Number(cell.getValue()) || 0;
-    const calcCode = normEmpCode(sheet.getRange(rIdx, 1).getValue());
+    const oldVal = Number(pvdCol[arrIdx][0]) || 0;
+    const calcCode = normEmpCode(codes[arrIdx][0]);
     const empRec = empByCode[calcCode];
 
     const calcChanged = Math.abs(oldVal - dec) > 0.00001;
     const empChanged = empRec && String(empRec.pvd_rate || '') !== String(pct);
 
     if (calcChanged) {
-      cell.setValue(dec).setNumberFormat('0.0%');
+      pvdCol[arrIdx][0] = dec;
+      calcDirty = true;
     }
-    if (empChanged) {
-      repoUpdateRow(SHEETS.EMPLOYEES, empRec._rowIndex, { pvd_rate: String(pct) });
+    if (empChanged && empPvdCol && empRec._rowIndex >= 2 && (empRec._rowIndex - 2) < empPvdCol.length) {
+      empPvdCol[empRec._rowIndex - 2][0] = String(pct);
+      empDirty = true;
     }
     if (calcChanged || empChanged) {
       changed.push({ rowIndex: rIdx, code: calcCode, oldPct: Math.round(oldVal * 1000) / 10, newPct: pct });
     }
   });
 
+  if (calcDirty) {
+    sheet.getRange(2, 21, lastRow - 1, 1).setNumberFormat('0.0%').setValues(pvdCol);
+  }
+  if (empDirty && empPvdCol) {
+    empTable.sheet.getRange(2, empPvdColIdx + 1, empPvdCol.length, 1).setValues(empPvdCol);
+  }
+
   SpreadsheetApp.flush();
   if (changed.length) {
     repoClearCache();
     repoAppendAuditLog(actor || 'admin', 'UPDATE_PVD_RATES', 'Employees+Calculation', 'PVD_BATCH', null, changed, 'แก้ไขอัตรากองทุนสำรองเลี้ยงชีพ (PVD) จาก Dashboard');
   }
-  return { ok: true, updatedCount: changed.length, payroll: getPayrollDashboardData() };
+  return { ok: true, updatedCount: changed.length, payroll: getPayrollDashboardData(ym, true) };
 }
 
 /* ================= Employee Directory Management (Admin Only / PDPA) ================= */
@@ -1804,9 +1876,15 @@ function upsertPayrollMonthlyLogs(yearMonth, logs) {
     return headers.map(h => (obj[h] !== undefined && obj[h] !== null ? obj[h] : ''));
   });
 
-  const lastRow = sheet.getLastRow();
-  if (lastRow > 1) sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
-  repoWriteRowsAt(sheet, 2, keep.concat(added));
+  const combined = keep.concat(added);
+  const oldLastRow = sheet.getLastRow();
+  if (combined.length) {
+    repoWriteRowsAt(sheet, 2, combined);
+  }
+  const newLastRow = 1 + combined.length;
+  if (oldLastRow > newLastRow) {
+    sheet.getRange(newLastRow + 1, 1, oldLastRow - newLastRow, headers.length).clearContent();
+  }
 }
 
 /**
@@ -1899,12 +1977,17 @@ const ACCOUNTING_ROWS_DEF = [
 
 function ensureAccountingMonthlySheet() {
   const db = repoGetMainDb();
+  if (_isSheetSchemaCached('accounting_monthly')) {
+    const cachedSh = db.getSheetByName(SHEETS.ACCOUNTING_MONTHLY);
+    if (cachedSh) return cachedSh;
+  }
   let sh = db.getSheetByName(SHEETS.ACCOUNTING_MONTHLY);
   if (!sh) {
     sh = db.insertSheet(SHEETS.ACCOUNTING_MONTHLY);
     sh.getRange(1, 1, 1, ACCOUNTING_HEADERS.length).setValues([ACCOUNTING_HEADERS])
       .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
     sh.setFrozenRows(1);
+    _markSheetSchemaCached('accounting_monthly');
     return sh;
   }
   // อัปเกรดคอลัมน์อัตโนมัติ (เช่น เปลี่ยน sal_exec -> sal_exec_kk + เพิ่ม sal_exec_ccs)
@@ -1920,6 +2003,7 @@ function ensureAccountingMonthlySheet() {
     sh.getRange(1, headers.length + 1, 1, missing.length).setValues([missing])
       .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
   }
+  _markSheetSchemaCached('accounting_monthly');
   return sh;
 }
 
@@ -1987,7 +2071,7 @@ function updateMonthlyAccountingSummary(yearMonth, actor, opts) {
   }
   const [yr, mo] = ym.split('-').map(Number);
 
-  const data = getPayrollDashboardData(ym);
+  const data = (opts && opts.precomputedPayrollData) ? opts.precomputedPayrollData : getPayrollDashboardData(ym, true);
   const emps = data.employees || [];
   if (!emps.length) return { ok: false, message: 'ไม่มีข้อมูลพนักงานใน Calculation ของงวดนี้ครับ' };
 
@@ -2602,6 +2686,10 @@ const PVD_LEDGER_HEADERS = [
 
 function ensurePvdLedgerSheet() {
   const db = repoGetMainDb();
+  if (_isSheetSchemaCached('pvd_ledger')) {
+    const cachedSh = db.getSheetByName(SHEETS.PVD_LEDGER);
+    if (cachedSh) return cachedSh;
+  }
   let sh = db.getSheetByName(SHEETS.PVD_LEDGER);
   if (!sh) {
     sh = db.insertSheet(SHEETS.PVD_LEDGER);
@@ -2610,6 +2698,7 @@ function ensurePvdLedgerSheet() {
     sh.setFrozenRows(1);
     sh.getRange(2, 3, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('@');
   }
+  _markSheetSchemaCached('pvd_ledger');
   return sh;
 }
 
@@ -2666,35 +2755,39 @@ function importPvdLedgerCsv(csvText, actor) {
   Array.from(new Set(parsed.map(r => r.year_month))).forEach(ym => repoAssertPeriodEditable(ym + '-01'));
 
   const existingRows = repoReadAll(SHEETS.PVD_LEDGER).rows;
-  const existMap = {};
-  existingRows.forEach(r => {
+  const nextRows = existingRows.map(r => PVD_LEDGER_HEADERS.map(h => (r[h] !== undefined && r[h] !== null ? r[h] : '')));
+  const existIndexMap = {};
+  existingRows.forEach((r, idx) => {
     const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
-    existMap[key] = r;
+    existIndexMap[key] = idx;
   });
 
   let inserted = 0;
   let updated = 0;
-  const toAppend = [];
 
   parsed.forEach(rec => {
     const key = rec.year_month + '|' + normEmpCode(rec.code);
-    const hit = existMap[key];
-    if (hit) {
-      repoUpdateRow(SHEETS.PVD_LEDGER, hit._rowIndex, rec);
+    const rowArr = PVD_LEDGER_HEADERS.map(h => rec[h]);
+    if (existIndexMap[key] !== undefined) {
+      nextRows[existIndexMap[key]] = rowArr;
       updated++;
     } else {
-      existMap[key] = rec;
-      toAppend.push(PVD_LEDGER_HEADERS.map(h => rec[h]));
+      existIndexMap[key] = nextRows.length;
+      nextRows.push(rowArr);
       inserted++;
     }
   });
 
-  if (toAppend.length) {
-    const startRow = sh.getLastRow() + 1;
-    const needRows = startRow + toAppend.length - 1;
+  const oldLastRow = sh.getLastRow();
+  if (nextRows.length) {
+    const needRows = 1 + nextRows.length;
     if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
-    sh.getRange(startRow, 3, toAppend.length, 1).setNumberFormat('@');
-    sh.getRange(startRow, 1, toAppend.length, PVD_LEDGER_HEADERS.length).setValues(toAppend);
+    sh.getRange(2, 3, nextRows.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, nextRows.length, PVD_LEDGER_HEADERS.length).setValues(nextRows);
+  }
+  const newLastRow = 1 + nextRows.length;
+  if (oldLastRow > newLastRow) {
+    sh.getRange(newLastRow + 1, 1, oldLastRow - newLastRow, PVD_LEDGER_HEADERS.length).clearContent();
   }
 
   SpreadsheetApp.flush();
@@ -2707,12 +2800,12 @@ function importPvdLedgerCsv(csvText, actor) {
 /**
  * บันทึก/อัปเดตยอด PVD ประจำงวดเดือนปัจจุบันลง PVD_Ledger อัตโนมัติ (จาก Calculation + กฎสมทบ 2%/3%)
  */
-function upsertPvdLedgerForMonth(yearMonth, actor) {
+function upsertPvdLedgerForMonth(yearMonth, actor, precomputedPayrollData) {
   const ym = String(yearMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) return { ok: false };
   repoAssertPeriodEditable(ym + '-01');
   const sh = ensurePvdLedgerSheet();
-  const data = getPayrollDashboardData(ym);
+  const data = precomputedPayrollData || getPayrollDashboardData(ym, true);
   const emps = data.employees || [];
   if (!emps.length) return { ok: false };
 
@@ -2720,17 +2813,17 @@ function upsertPvdLedgerForMonth(yearMonth, actor) {
   const refDate = new Date(yr, mo, 0);
 
   const existingRows = repoReadAll(SHEETS.PVD_LEDGER).rows;
-  const existMap = {};
+  const nextRows = existingRows.map(r => PVD_LEDGER_HEADERS.map(h => (r[h] !== undefined && r[h] !== null ? r[h] : '')));
+  const existIndexMap = {};
   let maxInst = 0;
-  existingRows.forEach(r => {
+  existingRows.forEach((r, idx) => {
     const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
-    existMap[key] = r;
+    existIndexMap[key] = idx;
     const inst = Number(r.installment) || 0;
     if (inst > maxInst && String(r.year_month || '').trim() < ym) maxInst = inst;
   });
   const curInst = maxInst > 0 ? maxInst + 1 : 1;
 
-  const toAppend = [];
   let saved = 0;
   emps.forEach(e => {
     const empAmt = round2(Math.abs(Number(e.deduct_pvd) || 0));
@@ -2759,24 +2852,29 @@ function upsertPvdLedgerForMonth(yearMonth, actor) {
       updated_at: nowStr()
     };
     const key = ym + '|' + normEmpCode(e.code);
-    const hit = existMap[key];
-    if (hit) {
-      repoUpdateRow(SHEETS.PVD_LEDGER, hit._rowIndex, rec);
+    const rowArr = PVD_LEDGER_HEADERS.map(h => rec[h]);
+    if (existIndexMap[key] !== undefined) {
+      nextRows[existIndexMap[key]] = rowArr;
     } else {
-      toAppend.push(PVD_LEDGER_HEADERS.map(h => rec[h]));
+      existIndexMap[key] = nextRows.length;
+      nextRows.push(rowArr);
     }
     saved++;
   });
 
-  if (toAppend.length) {
-    const startRow = sh.getLastRow() + 1;
-    const needRows = startRow + toAppend.length - 1;
+  if (saved > 0) {
+    const oldLastRow = sh.getLastRow();
+    const needRows = 1 + nextRows.length;
     if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
-    sh.getRange(startRow, 3, toAppend.length, 1).setNumberFormat('@');
-    sh.getRange(startRow, 1, toAppend.length, PVD_LEDGER_HEADERS.length).setValues(toAppend);
+    sh.getRange(2, 3, nextRows.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, nextRows.length, PVD_LEDGER_HEADERS.length).setValues(nextRows);
+    const newLastRow = 1 + nextRows.length;
+    if (oldLastRow > newLastRow) {
+      sh.getRange(newLastRow + 1, 1, oldLastRow - newLastRow, PVD_LEDGER_HEADERS.length).clearContent();
+    }
+    SpreadsheetApp.flush();
+    repoClearCache();
   }
-  SpreadsheetApp.flush();
-  repoClearCache();
   return { ok: true, saved: saved };
 }
 
@@ -2870,6 +2968,10 @@ const YTD_LEDGER_HEADERS = [
 
 function ensureYtdLedgerSheet() {
   const db = repoGetMainDb();
+  if (_isSheetSchemaCached('ytd_ledger')) {
+    const cachedSh = db.getSheetByName(SHEETS.YTD_LEDGER);
+    if (cachedSh) return cachedSh;
+  }
   let sh = db.getSheetByName(SHEETS.YTD_LEDGER);
   if (!sh) {
     sh = db.insertSheet(SHEETS.YTD_LEDGER);
@@ -2878,6 +2980,7 @@ function ensureYtdLedgerSheet() {
     sh.setFrozenRows(1);
     sh.getRange(2, 2, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('@');
   }
+  _markSheetSchemaCached('ytd_ledger');
   return sh;
 }
 
@@ -2998,17 +3101,16 @@ function importYtdLedgerCsv(csvText, actor) {
   Array.from(new Set(monthlyRecords.map(r => r.year_month))).forEach(ym => repoAssertPeriodEditable(ym + '-01'));
 
   const existingRows = repoReadAll(SHEETS.YTD_LEDGER).rows;
-  const existMap = {};
-  existingRows.forEach(r => {
+  const nextRows = existingRows.map(r => YTD_LEDGER_HEADERS.map(h => (r[h] !== undefined && r[h] !== null ? r[h] : '')));
+  const existIndexMap = {};
+  existingRows.forEach((r, idx) => {
     const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
-    existMap[key] = r;
+    existIndexMap[key] = idx;
   });
 
   let inserted = 0, updated = 0;
-  const toAppend = [];
   monthlyRecords.forEach(rec => {
     const key = rec.year_month + '|' + rec.norm_code;
-    const hit = existMap[key];
     const rowObj = {
       year_month: rec.year_month,
       code: rec.code,
@@ -3019,22 +3121,27 @@ function importYtdLedgerCsv(csvText, actor) {
       source: rec.source,
       updated_at: rec.updated_at
     };
-    if (hit) {
-      repoUpdateRow(SHEETS.YTD_LEDGER, hit._rowIndex, rowObj);
+    const rowArr = YTD_LEDGER_HEADERS.map(h => rowObj[h]);
+    if (existIndexMap[key] !== undefined) {
+      nextRows[existIndexMap[key]] = rowArr;
       updated++;
     } else {
-      toAppend.push(YTD_LEDGER_HEADERS.map(h => rowObj[h]));
-      existMap[key] = { _pending: true };
+      existIndexMap[key] = nextRows.length;
+      nextRows.push(rowArr);
       inserted++;
     }
   });
 
-  if (toAppend.length) {
-    const startRow = sh.getLastRow() + 1;
-    const needRows = startRow + toAppend.length - 1;
+  const oldLastRow = sh.getLastRow();
+  if (nextRows.length) {
+    const needRows = 1 + nextRows.length;
     if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
-    sh.getRange(startRow, 2, toAppend.length, 1).setNumberFormat('@');
-    sh.getRange(startRow, 1, toAppend.length, YTD_LEDGER_HEADERS.length).setValues(toAppend);
+    sh.getRange(2, 2, nextRows.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, nextRows.length, YTD_LEDGER_HEADERS.length).setValues(nextRows);
+  }
+  const newLastRow = 1 + nextRows.length;
+  if (oldLastRow > newLastRow) {
+    sh.getRange(newLastRow + 1, 1, oldLastRow - newLastRow, YTD_LEDGER_HEADERS.length).clearContent();
   }
   SpreadsheetApp.flush();
   repoClearCache();
@@ -3046,23 +3153,23 @@ function importYtdLedgerCsv(csvText, actor) {
 /**
  * บันทึก/อัปเดตยอดรายเดือน (Net Pay / ภาษี / ประกันสังคม) ลง YTD_Ledger อัตโนมัติตอนซิงก์เงินเดือน
  */
-function upsertYtdLedgerForMonth(yearMonth, actor) {
+function upsertYtdLedgerForMonth(yearMonth, actor, precomputedPayrollData) {
   const ym = String(yearMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) return { ok: false };
   repoAssertPeriodEditable(ym + '-01');
   const sh = ensureYtdLedgerSheet();
-  const data = getPayrollDashboardData(ym);
+  const data = precomputedPayrollData || getPayrollDashboardData(ym, true);
   const emps = data.employees || [];
   if (!emps.length) return { ok: false };
 
   const existingRows = repoReadAll(SHEETS.YTD_LEDGER).rows;
-  const existMap = {};
-  existingRows.forEach(r => {
+  const nextRows = existingRows.map(r => YTD_LEDGER_HEADERS.map(h => (r[h] !== undefined && r[h] !== null ? r[h] : '')));
+  const existIndexMap = {};
+  existingRows.forEach((r, idx) => {
     const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
-    existMap[key] = r;
+    existIndexMap[key] = idx;
   });
 
-  const toAppend = [];
   let saved = 0;
   emps.forEach(e => {
     const incAmt = Math.max(0, round2(Number(e.net_pay) || 0));
@@ -3081,24 +3188,29 @@ function upsertYtdLedgerForMonth(yearMonth, actor) {
       updated_at: nowStr()
     };
     const key = ym + '|' + normEmpCode(e.code);
-    const hit = existMap[key];
-    if (hit) {
-      repoUpdateRow(SHEETS.YTD_LEDGER, hit._rowIndex, rec);
+    const rowArr = YTD_LEDGER_HEADERS.map(h => rec[h]);
+    if (existIndexMap[key] !== undefined) {
+      nextRows[existIndexMap[key]] = rowArr;
     } else {
-      toAppend.push(YTD_LEDGER_HEADERS.map(h => rec[h]));
+      existIndexMap[key] = nextRows.length;
+      nextRows.push(rowArr);
     }
     saved++;
   });
 
-  if (toAppend.length) {
-    const startRow = sh.getLastRow() + 1;
-    const needRows = startRow + toAppend.length - 1;
+  if (saved > 0) {
+    const oldLastRow = sh.getLastRow();
+    const needRows = 1 + nextRows.length;
     if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
-    sh.getRange(startRow, 2, toAppend.length, 1).setNumberFormat('@');
-    sh.getRange(startRow, 1, toAppend.length, YTD_LEDGER_HEADERS.length).setValues(toAppend);
+    sh.getRange(2, 2, nextRows.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, nextRows.length, YTD_LEDGER_HEADERS.length).setValues(nextRows);
+    const newLastRow = 1 + nextRows.length;
+    if (oldLastRow > newLastRow) {
+      sh.getRange(newLastRow + 1, 1, oldLastRow - newLastRow, YTD_LEDGER_HEADERS.length).clearContent();
+    }
+    SpreadsheetApp.flush();
+    repoClearCache();
   }
-  SpreadsheetApp.flush();
-  repoClearCache();
   return { ok: true, saved: saved };
 }
 

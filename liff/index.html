@@ -9,7 +9,7 @@
   <title>HomesteelKK • ลา โอที & เวลาทำงาน</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261207" />
+  <link rel="stylesheet" href="styles.css?v=20261228b" />
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
@@ -43,7 +43,7 @@
         <div class="section-title">ยื่นใบลา</div>
         <form id="leaveForm" class="card" onsubmit="submitLeave(event)">
           <label class="label">ประเภทการลา</label>
-          <div class="choice-grid" style="grid-template-columns:repeat(4,1fr);">
+          <div class="choice-grid">
             <label class="choice"><input type="radio" name="leaveType" value="ลาป่วย" checked><span><i>🤒</i>ลาป่วย</span></label>
             <label class="choice"><input type="radio" name="leaveType" value="ลากิจ"><span><i>💼</i>ลากิจ</span></label>
             <label class="choice"><input type="radio" name="leaveType" value="ลาพักร้อน"><span><i>🌴</i>พักร้อน</span></label>
@@ -151,7 +151,7 @@
           <div id="otSlot2Wrap" class="hidden" style="padding:10px 12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <span style="font-size:13px; font-weight:600; color:#1e3a8a;">⏰ ช่วงเวลาที่ 2 (ในวันเดียวกัน)</span>
-              <button type="button" style="border:none; background:none; color:#dc2626; font-size:12.5px; font-weight:600; cursor:pointer;" onclick="toggleOtSlot2(false)">✕ ลบช่วงนี้</button>
+              <button type="button" style="border:none; background:none; color:#dc2626; font-size:12.5px; font-weight:600; cursor:pointer; min-height:44px; padding:8px 10px;" onclick="toggleOtSlot2(false)">✕ ลบช่วงนี้</button>
             </div>
             <div class="row-2" style="margin-bottom:8px;">
               <div class="field" style="margin-bottom:0;">
@@ -314,6 +314,6 @@
   </div>
 
   <script src="config.js"></script>
-  <script src="app.js?v=20261228a"></script>
+  <script src="app.js?v=20261228b"></script>
 </body>
 </html>

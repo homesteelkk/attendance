@@ -144,6 +144,12 @@ function handleLiffAction(action, body) {
     return { status: 'ok', data: res, message: 'ยกเลิกคำขอโอทีเรียบร้อยแล้วครับ' };
   }
 
+  if (action === 'liff_get_attachment') {
+    if (!approver) throw new Error('บัญชีของคุณยังไม่มีสิทธิ์ดูไฟล์แนบนี้ครับ');
+    const dataUrl = getAttachmentDataUrl(payload.file_id);
+    return { status: 'ok', dataUrl: dataUrl };
+  }
+
   throw new Error('ไม่รู้จักคำสั่งที่ร้องขอ: ' + action);
 }
 
@@ -202,7 +208,7 @@ function adminRejectMissedScan(adminSecret, reportId, reason) {
 
 function adminSendAbsentReminders(adminSecret, yearMonth, targetItems) {
   verifyAdminSecret(adminSecret);
-  return withScriptLock(() => sendAbsentLineReminders(yearMonth, targetItems, 'ADMIN'));
+  return sendAbsentLineReminders(yearMonth, targetItems, 'ADMIN');
 }
 
 function adminToggleAutoAbsentNotify(adminSecret, enabled) {
@@ -294,9 +300,14 @@ function adminSetupCleanPayroll(adminSecret) {
   return withScriptLock(() => setupCleanPayrollSheet('ADMIN'));
 }
 
-function adminGetPayrollData(adminSecret, yearMonth) {
+function adminGetPayrollData(adminSecret, yearMonth, skipLogo) {
   verifyAdminSecret(adminSecret);
-  return getPayrollDashboardData(yearMonth);
+  return getPayrollDashboardData(yearMonth, !!skipLogo);
+}
+
+function adminGetPayrollDashboard(adminSecret, yearMonth, skipLogo) {
+  verifyAdminSecret(adminSecret);
+  return getPayrollDashboardData(yearMonth, !!skipLogo);
 }
 
 function adminUpdatePayrollRow(adminSecret, rowIndex, updates) {

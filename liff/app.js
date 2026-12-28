@@ -102,6 +102,7 @@ window.addEventListener('load', async () => {
   $('leaveEnd').value = today;
   $('otDate').value = today;
   $('msDate').value = today;
+  $('msDate').max = today;
   bindForm();
   const h = new Date().getHours();
   $('greeting').textContent = h < 12 ? 'สวัสดีตอนเช้าครับ ☀️' : h < 17 ? 'สวัสดีตอนบ่ายครับ 🌤️' : 'สวัสดีตอนเย็นครับ 🌙';
@@ -198,16 +199,19 @@ document.addEventListener('click', e => {
       triggerUploadLaterCert(d.id);
       break;
     case 'decide':
-      decideItem(d.type, d.id, d.approved === '1');
+      decideItem(d.type, d.id, d.approved === '1', d.label || '');
       break;
     case 'approve-ot':
       openApproveOtSheet(d.id, d.name, d.date, d.start, d.end, d.scanIn, d.scanOut);
       break;
     case 'decide-sick':
-      decideSickItem(d.id, d.allow === '1');
+      decideSickItem(d.id, d.allow === '1', d.label || '');
       break;
     case 'ack':
       ackItem(d.id);
+      break;
+    case 'view-cert':
+      openAttachmentPreview(d.fileId, d.title || '');
       break;
   }
 });
@@ -240,6 +244,19 @@ function addDaysIso(isoDate, days) {
   const d = new Date(isoDate + 'T00:00:00');
   d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function countClientWorkDays(startDate, endDate) {
+  if (!startDate) return 0;
+  const hMap = DATA.holidays || {};
+  const isOff = ds => (new Date(ds + 'T00:00:00').getDay() === 0) || !!hMap[ds];
+  let cur = startDate, end = endDate || startDate, count = 0, guard = 0;
+  while (cur <= end && guard < 60) {
+    if (!isOff(cur)) count++;
+    cur = addDaysIso(cur, 1);
+    guard++;
+  }
+  return count;
 }
 
 function checkClientConsecutive(startDate, endDate, leaveType) {
@@ -405,9 +422,18 @@ function updateLeaveForm() {
     ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fef3c7; color:#92400e; font-size:12.5px; font-weight:600;">⚠️ วันที่ ${esc(thaiDate(s))} เป็น${hMap[s] ? 'วันหยุด: ' + esc(hMap[s]) : 'วันหยุดประจำสัปดาห์ (วันอาทิตย์)'} กรุณาเลือกวันทำงานครับ</div>`
     : '';
   const consecWarn = s ? checkClientConsecutive(s, e, type) : '';
+  let vacOverWarn = '';
+  if (type === 'ลาพักร้อน' && s && e && e >= s && q.vacationRemaining !== undefined) {
+    const vacReqDays = countClientWorkDays(s, e);
+    const vacRem = Number(q.vacationRemaining);
+    if (vacReqDays > vacRem) {
+      vacOverWarn = `<div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-size:13px; font-weight:600;">⚠️ วันลาพักร้อนที่ขอ (${vacReqDays} วันทำงาน) เกินสิทธิ์คงเหลือของคุณ (${vacRem} วัน) ไม่สามารถส่งคำขอได้ครับ</div>`;
+    }
+  }
   $('leaveSummary').innerHTML = s
     ? `<b>${esc(type)}</b> • ${esc(durText)}<br>📅 ${esc(thaiDate(s))}${e && e !== s ? ' – ' + esc(thaiDate(e)) : ''}` +
       offWarn +
+      vacOverWarn +
       (consecWarn ? `<div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-size:13px; font-weight:600;">🚨 แจ้งเตือน: ${esc(consecWarn)}</div>` : '')
     : '';
 }
@@ -471,6 +497,17 @@ async function submitLeave(e) {
   const start = $('leaveStart').value;
   const end = mode === 'FULL_DAY' ? $('leaveEnd').value : start;
   if (end < start) { toast('วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่มลานะครับ', true); return; }
+  if (type === 'ลาพักร้อน') {
+    const q = DATA.quotas || {};
+    if (q.vacationRemaining !== undefined) {
+      const vacReqDays = countClientWorkDays(start, end);
+      const vacRem = Number(q.vacationRemaining);
+      if (vacReqDays > vacRem) {
+        toast(`สิทธิ์ลาพักร้อนคงเหลือ ${vacRem} วัน ไม่เพียงพอสำหรับคำขอ ${vacReqDays} วันทำงานครับ`, true);
+        return;
+      }
+    }
+  }
   if (type === 'ลาอบรม' && !ATTACHMENT) {
     toast('การลาอบรมต้องแนบรูปเอกสารทางการประกอบการลาด้วยครับ', true);
     return;
@@ -628,8 +665,25 @@ function calcSlotMins(s, e) {
   if (!s || !e) return 0;
   const [sh, sm] = s.split(':').map(Number), [eh, em] = e.split(':').map(Number);
   let diff = (eh * 60 + em) - (sh * 60 + sm);
-  if (diff <= 0) diff += 1440;
+  if (diff === 0) return 0;
+  if (diff < 0) diff += 1440;
   return diff;
+}
+
+function otSlotsOverlap(a, b) {
+  const toRange = sl => {
+    const [sh, sm] = String(sl.start_time).split(':').map(Number);
+    const [eh, em] = String(sl.end_time).split(':').map(Number);
+    const s = sh * 60 + sm;
+    let e = eh * 60 + em;
+    if (e <= s) e += 1440;
+    return [s, e];
+  };
+  const [s1, e1] = toRange(a);
+  const [s2, e2] = toRange(b);
+  return Math.max(s1, s2) < Math.min(e1, e2)
+    || Math.max(s1 + 1440, s2) < Math.min(e1 + 1440, e2)
+    || Math.max(s1, s2 + 1440) < Math.min(e1, e2 + 1440);
 }
 
 function toggleOtSlot2(show) {
@@ -646,9 +700,15 @@ function updateOtTotal() {
   if (OT_SLOT2_OPEN) {
     const s2 = $('otStart2').value, e2 = $('otEnd2').value;
     const diff2 = calcSlotMins(s2, e2);
-    $('otTotal').innerHTML = `ช่วงที่ 1: ${esc(minsToText(diff1))} + ช่วงที่ 2: ${esc(minsToText(diff2))} = <b>รวม ${esc(minsToText(diff1 + diff2))}</b>`;
+    const sameWarn = (s === e || s2 === e2) ? '<div style="color:#b91c1c; font-size:12.5px; margin-top:4px;">⚠️ เวลาเริ่มและสิ้นสุดต้องไม่เท่ากัน</div>' : '';
+    const overlapWarn = (s !== e && s2 && e2 && s2 !== e2 && otSlotsOverlap({ start_time: s, end_time: e }, { start_time: s2, end_time: e2 }))
+      ? '<div style="color:#b91c1c; font-size:12.5px; margin-top:4px;">⚠️ ช่วงเวลาที่ 1 และ 2 ทับซ้อนกัน</div>' : '';
+    $('otTotal').innerHTML = `ช่วงที่ 1: ${esc(minsToText(diff1))} + ช่วงที่ 2: ${esc(minsToText(diff2))} = <b>รวม ${esc(minsToText(diff1 + diff2))}</b>${sameWarn}${overlapWarn}`;
   } else {
-    $('otTotal').innerHTML = `รวม <b>${esc(minsToText(diff1))}</b>${e <= s ? ' <span class="hint">(ข้ามเที่ยงคืน)</span>' : ''}`;
+    const note = s === e
+      ? ' <span style="color:#b91c1c; font-size:12.5px;">(เวลาเริ่มและสิ้นสุดต้องไม่เท่ากัน)</span>'
+      : (e < s ? ' <span class="hint">(ข้ามเที่ยงคืน)</span>' : '');
+    $('otTotal').innerHTML = `รวม <b>${esc(minsToText(diff1))}</b>${note}`;
   }
 }
 
@@ -734,10 +794,19 @@ async function submitOT(e) {
   const job = $('otJob').value.trim();
   const reason = $('otReason').value.trim();
   const slots = [{ start_time: $('otStart').value, end_time: $('otEnd').value }];
+  if (!slots[0].start_time || !slots[0].end_time || slots[0].start_time === slots[0].end_time) {
+    toast('เวลาเริ่มและสิ้นสุดโอทีต้องไม่เท่ากันครับ', true);
+    return;
+  }
   if (OT_SLOT2_OPEN) {
     const s2 = $('otStart2').value, e2 = $('otEnd2').value;
     if (!s2 || !e2) { toast('กรุณาระบุเวลาช่วงที่ 2 ให้ครบถ้วนครับ', true); return; }
+    if (s2 === e2) { toast('เวลาเริ่มและสิ้นสุดช่วงที่ 2 ต้องไม่เท่ากันครับ', true); return; }
     slots.push({ start_time: s2, end_time: e2 });
+    if (otSlotsOverlap(slots[0], slots[1])) {
+      toast('ช่วงเวลาโอทีที่ 1 และช่วงที่ 2 ทับซ้อนกัน กรุณาตรวจสอบเวลาอีกครั้งครับ', true);
+      return;
+    }
   }
 
   const draft = {
@@ -828,11 +897,16 @@ function onMsTypeChange() {
 
 async function submitMissedScan(e) {
   e.preventDefault();
+  const workDate = $('msDate').value;
+  if (!workDate || workDate > todayIso()) {
+    toast('ไม่สามารถแจ้งไม่ได้สแกนนิ้วล่วงหน้าสำหรับวันในอนาคตได้ครับ', true);
+    return;
+  }
   const scanType = radioVal('msType');
   const timeIn = $('msTimeIn') ? $('msTimeIn').value : '08:00';
   const timeOut = $('msTimeOut') ? $('msTimeOut').value : '17:00';
   const payload = {
-    work_date: $('msDate').value,
+    work_date: workDate,
     scan_type: scanType,
     approx_time: scanType === 'OUT' ? timeOut : timeIn,
     approx_time_out: scanType === 'BOTH' ? timeOut : '',
@@ -884,6 +958,7 @@ async function submitMissedScan(e) {
 
 function renderAttendance() {
   onMsTypeChange();
+  if ($('msDate')) $('msDate').max = todayIso();
   const missed = (DATA.attendance && DATA.attendance.missedScans) || [];
   if ($('myMissedList')) {
     const ST_MS = { OPEN: ['รอตรวจสอบ', 'PENDING'], RESOLVED: ['อนุมัติแล้ว', 'APPROVED'], REJECTED: ['ไม่อนุมัติ', 'REJECTED'] };
@@ -1129,14 +1204,19 @@ function renderApprovals() {
       const vacBox = l.vacation_info
         ? `<div style="margin-top:6px; padding:6px 10px; border-radius:8px; background:#dcfce7; color:#15803d; font-size:12.5px;">🌴 สิทธิ์ลาพักร้อนคงเหลือของ ${esc(dispName)}: <b>${l.vacation_info.remainingDays}/${l.vacation_info.limitDays} วัน</b></div>`
         : '';
+      const vacLabel = `${dispName} • ลาพักร้อน (${dText})`;
+      const vacCertBtn = l.attachment_file_id
+        ? `<div style="margin-top:8px;"><button type="button" class="btn btn-ghost btn-sm" style="width:100%;" data-act="view-cert" data-file-id="${esc(l.attachment_file_id)}" data-title="${esc(vacLabel)}">📎 ดูเอกสารแนบ / ใบรับรองแพทย์</button></div>`
+        : '';
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🌴</div><div class="item-body">
         <div class="item-title">${esc(dispName)} • ลาพักร้อน ${esc(leaveDur(l))}</div>
         <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(l.reason || '-')}</div>
         ${vacBox}
         ${l.consecutive_alert ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-size:12.5px; font-weight:600;">🚨 ${esc(l.consecutive_alert)}</div>` : ''}
+        ${vacCertBtn}
         <div class="item-actions">
-          <button type="button" class="btn btn-reject btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="0">ไม่อนุมัติ</button>
-          <button type="button" class="btn btn-approve btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="1">✓ อนุมัติ</button>
+          <button type="button" class="btn btn-reject btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="0" data-label="${esc(vacLabel)}">ไม่อนุมัติ</button>
+          <button type="button" class="btn btn-approve btn-sm" data-act="decide" data-type="LEAVE" data-id="${esc(l.request_id)}" data-approved="1" data-label="${esc(vacLabel)}">✓ อนุมัติ</button>
         </div>
       </div></div>`;
     }).join('');
@@ -1148,12 +1228,13 @@ function renderApprovals() {
         ${hasScan ? `🕒 สแกนจริง: เข้า <b>${esc(o.actual_first_in || '-')}</b> • ออก <b>${esc(o.actual_last_out || '-')}</b>` : '🕒 ยังไม่มีข้อมูลสแกนนิ้วของวันนี้'}
       </div>`;
       const dispName = empNameNick(o);
+      const otLabel = `${dispName} • โอที (${thaiDate(o.ot_date)} ${o.requested_start}–${o.requested_end})`;
       return `<div class="item"><div class="item-ico" style="background:var(--green-soft)">⏰</div><div class="item-body">
         <div class="item-title">${esc(dispName)} • โอที ${esc(fmtOtDur(o.requested_hours))}</div>
         <div class="item-meta">📅 ${esc(thaiDate(o.ot_date))} • ${esc(o.requested_start)}–${esc(o.requested_end)}<br>🔧 ${esc(o.job_reference || '-')}</div>
         ${scanBox}
         <div class="item-actions">
-          <button type="button" class="btn btn-reject btn-sm" data-act="decide" data-type="OT" data-id="${esc(o.request_id)}" data-approved="0">ไม่อนุมัติ</button>
+          <button type="button" class="btn btn-reject btn-sm" data-act="decide" data-type="OT" data-id="${esc(o.request_id)}" data-approved="0" data-label="${esc(otLabel)}">ไม่อนุมัติ</button>
           <button type="button" class="btn btn-approve btn-sm" data-act="approve-ot" data-id="${esc(o.request_id)}" data-name="${esc(dispName)}" data-date="${esc(o.ot_date)}" data-start="${esc(o.requested_start)}" data-end="${esc(o.requested_end)}" data-scan-in="${esc(o.actual_first_in || '')}" data-scan-out="${esc(o.actual_last_out || '')}">✓ อนุมัติ / แก้เวลา</button>
         </div>
       </div></div>`;
@@ -1181,33 +1262,70 @@ function renderApprovals() {
       const consecBox = l.consecutive_alert
         ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-size:12.5px; font-weight:600;">🚨 ${esc(l.consecutive_alert)}</div>`
         : '';
+      const dispName = empNameNick(l);
+      const dText = l.end_date && l.end_date !== l.start_date ? `${thaiDate(l.start_date)} – ${thaiDate(l.end_date)}` : thaiDate(l.start_date);
+      const itemLabel = `${dispName} • ${l.leave_type} (${dText})`;
+      const certBtn = l.attachment_file_id
+        ? `<div style="margin-top:8px;"><button type="button" class="btn btn-ghost btn-sm" style="width:100%;" data-act="view-cert" data-file-id="${esc(l.attachment_file_id)}" data-title="${esc(itemLabel)}">📎 ดูเอกสารแนบ / ใบรับรองแพทย์</button></div>`
+        : '';
       const actionHtml = l.leave_type === 'ลาป่วย'
         ? `<div class="item-actions" style="flex-direction:column;">
-            <button type="button" class="btn btn-approve btn-sm" style="width:100%;" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="1">✅ รับทราบการลา และ อนุมัติใช้สิทธิ์ได้</button>
-            <button type="button" class="btn btn-reject btn-sm" style="width:100%;" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="0">⚠️ รับทราบการลา และ ไม่อนุมัติการใช้สิทธิ์</button>
+            <button type="button" class="btn btn-approve btn-sm" style="width:100%;" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="1" data-label="${esc(itemLabel)}">✅ รับทราบการลา และ อนุมัติใช้สิทธิ์ได้</button>
+            <button type="button" class="btn btn-reject btn-sm" style="width:100%;" data-act="decide-sick" data-id="${esc(l.request_id)}" data-allow="0" data-label="${esc(itemLabel)}">⚠️ รับทราบการลา และ ไม่อนุมัติการใช้สิทธิ์</button>
           </div>`
         : `<div class="item-actions">
             <button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-act="ack" data-id="${esc(l.request_id)}">👍 รับทราบ</button>
           </div>`;
-      const dispName = empNameNick(l);
-      const dText = l.end_date && l.end_date !== l.start_date ? `${thaiDate(l.start_date)} – ${thaiDate(l.end_date)}` : thaiDate(l.start_date);
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">${l.leave_type === 'ลาป่วย' ? '🤒' : l.leave_type === 'ลาอบรม' ? '🎓' : '📋'}</div><div class="item-body">
         <div class="item-title">${esc(dispName)} • ${esc(l.leave_type)} ${esc(leaveDur(l))}</div>
         <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(l.reason || '-')}</div>
-        ${sickBox}${personalWarnBox}${consecBox}${actionHtml}
+        ${sickBox}${personalWarnBox}${consecBox}${certBtn}${actionHtml}
       </div></div>`;
     }).join('');
   }
   $('approveList').innerHTML = html;
 }
 
-async function decideItem(type, id, approved) {
+async function openAttachmentPreview(fileId, title) {
+  if (!fileId) return;
+  setLoading(true, 'กำลังโหลดเอกสารแนบ...');
+  try {
+    const res = await callApi('liff_get_attachment', { file_id: fileId });
+    setLoading(false);
+    const dataUrl = (res && (res.dataUrl || (res.data && res.data.dataUrl))) || '';
+    if (!dataUrl) {
+      toast('ไม่พบไฟล์เอกสารแนบครับ', true);
+      return;
+    }
+    const root = $('sheetRoot');
+    root.innerHTML = `<div class="sheet-bg"><div class="sheet">
+      <div class="grab"></div>
+      <h3>📎 เอกสารแนบ</h3>
+      ${title ? `<p style="margin-bottom:10px;">${esc(title)}</p>` : ''}
+      <div style="border-radius:12px; overflow:hidden; border:1px solid var(--border); background:#f8fafc; text-align:center;">
+        <img src="${esc(dataUrl)}" alt="เอกสารแนบ" style="display:block; width:100%; max-height:60vh; object-fit:contain;" />
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-primary" data-act="close-sheet">ปิดหน้าต่าง</button>
+      </div>
+    </div></div>`;
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('[data-act="close-sheet"]').onclick = close;
+    root.querySelector('.sheet-bg').onclick = e => { if (e.target.classList.contains('sheet-bg')) close(); };
+  } catch (err) {
+    setLoading(false);
+    toast(err.message || 'โหลดเอกสารแนบไม่สำเร็จ', true);
+  }
+}
+
+async function decideItem(type, id, approved, label) {
   let reason = '';
+  const prefix = label ? `${label}\n` : '';
   if (approved) {
-    const ok = await sheet({ title: 'ยืนยันการอนุมัติ', body: 'ระบบจะแจ้งผลให้พนักงานทราบทาง LINE ทันทีครับ', confirmText: '✓ อนุมัติ', confirmClass: 'btn-approve' });
+    const ok = await sheet({ title: 'ยืนยันการอนุมัติ', body: `${prefix}ระบบจะแจ้งผลให้พนักงานทราบทาง LINE ทันทีครับ`, confirmText: '✓ อนุมัติ', confirmClass: 'btn-approve' });
     if (!ok) return;
   } else {
-    reason = await sheet({ title: 'ไม่อนุมัติรายการนี้', body: 'ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงาน (ไม่บังคับ)', input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
+    reason = await sheet({ title: 'ไม่อนุมัติรายการนี้', body: `${prefix}ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงาน (ไม่บังคับ)`, input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
     if (reason === null) return;
   }
   const prevOts = (DATA.pending_ots || []).slice();
@@ -1290,12 +1408,13 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
   };
 }
 
-async function decideSickItem(requestId, allowBenefit) {
+async function decideSickItem(requestId, allowBenefit, label) {
   let note = '';
+  const prefix = label ? `${label}\n` : '';
   if (allowBenefit) {
     const ok = await sheet({
       title: 'รับทราบและอนุมัติใช้สิทธิ์ลาป่วย',
-      body: 'ระบบจะแจ้งพนักงานทาง LINE ว่าได้รับทราบและอนุมัติใช้สิทธิ์ลาป่วยได้ครับ',
+      body: `${prefix}ระบบจะแจ้งพนักงานทาง LINE ว่าได้รับทราบและอนุมัติใช้สิทธิ์ลาป่วยได้ครับ`,
       confirmText: '✅ ยืนยัน',
       confirmClass: 'btn-approve'
     });
@@ -1303,7 +1422,7 @@ async function decideSickItem(requestId, allowBenefit) {
   } else {
     note = await sheet({
       title: 'รับทราบแต่ไม่อนุมัติการใช้สิทธิ์',
-      body: 'ระบุหมายเหตุสั้นๆ เพื่อแจ้งพนักงาน (เช่น ใช้สิทธิ์ไม่มีใบรับรองแพทย์ครบเดือนแล้ว)',
+      body: `${prefix}ระบุหมายเหตุสั้นๆ เพื่อแจ้งพนักงาน (เช่น ใช้สิทธิ์ไม่มีใบรับรองแพทย์ครบเดือนแล้ว)`,
       input: true,
       placeholder: 'เช่น เกินสิทธิ์ลาป่วยแบบไม่มีใบรับรองแพทย์',
       confirmText: '⚠️ ยืนยัน',

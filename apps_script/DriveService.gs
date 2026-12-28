@@ -9,8 +9,20 @@ const ALLOWED_ATTACHMENT_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3 MB
 
 function getOrCreateSubFolder(parent, name) {
+  const parentId = parent.getId();
+  const cacheKey = 'drv_sub_' + parentId + '_' + name;
+  const cache = CacheService.getScriptCache();
+  const cachedId = cache.get(cacheKey);
+  if (cachedId) {
+    try {
+      const f = DriveApp.getFolderById(cachedId);
+      if (!f.isTrashed()) return f;
+    } catch (_) {}
+  }
   const iter = parent.getFoldersByName(name);
-  return iter.hasNext() ? iter.next() : parent.createFolder(name);
+  const folder = iter.hasNext() ? iter.next() : parent.createFolder(name);
+  try { cache.put(cacheKey, folder.getId(), 3600); } catch (_) {}
+  return folder;
 }
 
 function getOrCreateYearMonthFolder(yearMonth) {

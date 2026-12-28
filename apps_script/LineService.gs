@@ -3,8 +3,79 @@
  * ส่งแจ้งเตือนผ่าน LINE Messaging API ด้วยภาษาไทยที่สุภาพและเป็นธรรมชาติ
  */
 
+let _DEFER_LINE_MODE = false;
+const _DEFERRED_LINE_QUEUE = [];
+
+function runWithDeferredLinePush(fn) {
+  const prevMode = _DEFER_LINE_MODE;
+  _DEFER_LINE_MODE = true;
+  try {
+    return fn();
+  } finally {
+    _DEFER_LINE_MODE = prevMode;
+  }
+}
+
+function clearDeferredLinePushes() {
+  _DEFERRED_LINE_QUEUE.length = 0;
+}
+
+function flushDeferredLinePushes() {
+  if (!_DEFERRED_LINE_QUEUE.length) return;
+  const batch = _DEFERRED_LINE_QUEUE.splice(0, _DEFERRED_LINE_QUEUE.length);
+  sendLinePushBatch(batch);
+}
+
+function sendLinePushBatch(messages) {
+  const list = (messages || []).filter(m => m && m.to && m.text);
+  if (!list.length) return { sent: 0, failed: 0 };
+  if (_DEFER_LINE_MODE) {
+    list.forEach(m => _DEFERRED_LINE_QUEUE.push({ to: m.to, text: m.text }));
+    return { sent: list.length, failed: 0, deferred: true };
+  }
+  const cfg = getAppConfig();
+  if (!cfg.LINE_CHANNEL_ACCESS_TOKEN) {
+    list.forEach(m => Logger.log('[LINE Skip - No Token] ถึง ' + m.to + ': ' + m.text));
+    return { sent: 0, failed: 0, skipped: list.length };
+  }
+  const headers = { Authorization: 'Bearer ' + cfg.LINE_CHANNEL_ACCESS_TOKEN };
+  let sent = 0;
+  let failed = 0;
+  const CHUNK_SIZE = 20;
+  for (let i = 0; i < list.length; i += CHUNK_SIZE) {
+    const chunk = list.slice(i, i + CHUNK_SIZE);
+    const reqs = chunk.map(m => ({
+      url: 'https://api.line.me/v2/bot/message/push',
+      method: 'post',
+      contentType: 'application/json',
+      headers: headers,
+      payload: JSON.stringify({ to: m.to, messages: [{ type: 'text', text: m.text }] }),
+      muteHttpExceptions: true
+    }));
+    try {
+      const responses = UrlFetchApp.fetchAll(reqs);
+      responses.forEach(res => {
+        if (res.getResponseCode() === 200) {
+          sent++;
+        } else {
+          failed++;
+          Logger.log('LINE batch push ไม่สำเร็จ: ' + res.getContentText());
+        }
+      });
+    } catch (err) {
+      failed += chunk.length;
+      Logger.log('ส่งข้อความ LINE แบบ batch ไม่สำเร็จ: ' + err.message);
+    }
+  }
+  return { sent: sent, failed: failed };
+}
+
 function sendLinePush(lineUserId, textMessage) {
   if (!lineUserId) return;
+  if (_DEFER_LINE_MODE) {
+    _DEFERRED_LINE_QUEUE.push({ to: lineUserId, text: textMessage });
+    return;
+  }
   const cfg = getAppConfig();
   if (!cfg.LINE_CHANNEL_ACCESS_TOKEN) {
     Logger.log('[LINE Skip - No Token] ถึง ' + lineUserId + ': ' + textMessage);
@@ -107,7 +178,7 @@ function notifyApproverNewLeave(rec, extra) {
     cfg.LIFF_URL ? '\nกดตรวจสอบและดำเนินการได้ที่ 👉 ' + cfg.LIFF_URL + '?tab=approve' : ''
   ].filter(Boolean).join('\n');
 
-  repoGetApprovers(rec.employee_id).forEach(a => sendLinePush(a.line_user_id, msg));
+  sendLinePushBatch(repoGetApprovers(rec.employee_id).map(a => ({ to: a.line_user_id, text: msg })));
 }
 
 function notifyApproverNewOT(rec, actualScan) {
@@ -127,7 +198,7 @@ function notifyApproverNewOT(rec, actualScan) {
     cfg.LIFF_URL ? '\nกดอนุมัติได้ที่ 👉 ' + cfg.LIFF_URL + '?tab=approve' : ''
   ].filter(Boolean).join('\n');
 
-  repoGetApprovers(rec.employee_id).forEach(a => sendLinePush(a.line_user_id, msg));
+  sendLinePushBatch(repoGetApprovers(rec.employee_id).map(a => ({ to: a.line_user_id, text: msg })));
 }
 
 function notifyApproverMissedScan(rec) {
@@ -141,7 +212,7 @@ function notifyApproverMissedScan(rec) {
     '💬 เหตุผล: ' + (rec.reason || '-')
   ].filter(Boolean).join('\n');
 
-  repoGetApprovers(rec.employee_id).forEach(a => sendLinePush(a.line_user_id, msg));
+  sendLinePushBatch(repoGetApprovers(rec.employee_id).map(a => ({ to: a.line_user_id, text: msg })));
 }
 
 function notifyApproverMedicalCertUploaded(rec) {
@@ -151,7 +222,7 @@ function notifyApproverMedicalCertUploaded(rec) {
     'ระบบปรับสถานะเป็นมีใบรับรองแพทย์เรียบร้อยแล้ว'
   ].join('\n');
 
-  repoGetApprovers(rec.employee_id).forEach(a => sendLinePush(a.line_user_id, msg));
+  sendLinePushBatch(repoGetApprovers(rec.employee_id).map(a => ({ to: a.line_user_id, text: msg })));
 }
 
 function notifyEmployeeDecision(empId, typeLabel, dateLabel, isApproved, rejectReason) {
@@ -201,7 +272,22 @@ function notifyApproverCancelled(empId, empName, typeLabel, dateLabel, reason) {
     reason ? '💬 เหตุผล: ' + reason : '',
     'ระบบคืนสิทธิ์และคำนวณเวลาวันดังกล่าวใหม่เรียบร้อยแล้ว'
   ].filter(Boolean).join('\n');
-  repoGetApprovers(empId).forEach(a => sendLinePush(a.line_user_id, msg));
+  sendLinePushBatch(repoGetApprovers(empId).map(a => ({ to: a.line_user_id, text: msg })));
+}
+
+function buildAbsentReminderText(empId, empName, workDate, detailText) {
+  const cfg = getAppConfig();
+  const dTxt = formatThaiFullDate(workDate);
+  return [
+    '⚠️ แจ้งเตือนตรวจสอบเวลาทำงาน',
+    '',
+    '👤 ' + formatEmpNameWithNick(empId, empName),
+    '📅 วันที่ ' + dTxt,
+    '📌 ' + (detailText || 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ'),
+    '',
+    'หากลางานหรือไม่ได้สแกนนิ้ว รบกวนยื่นใบลาย้อนหลัง หรือแจ้งไม่ได้สแกนนิ้วผ่าน LINE นะครับ',
+    cfg.LIFF_URL ? '👉 เปิดระบบได้ที่: ' + cfg.LIFF_URL : ''
+  ].filter(Boolean).join('\n');
 }
 
 function notifyEmployeeAbsentReminder(empId, workDate, detailText) {
@@ -209,18 +295,7 @@ function notifyEmployeeAbsentReminder(empId, workDate, detailText) {
   if (!emp || !emp.line_user_id) {
     return { sent: false, reason: 'พนักงานยังไม่ได้ผูก LINE' };
   }
-  const cfg = getAppConfig();
-  const dTxt = formatThaiFullDate(workDate);
-  const msg = [
-    '⚠️ แจ้งเตือนตรวจสอบเวลาทำงาน',
-    '',
-    '👤 ' + formatEmpNameWithNick(empId, emp.name),
-    '📅 วันที่ ' + dTxt,
-    '📌 ' + (detailText || 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ'),
-    '',
-    'หากลางานหรือไม่ได้สแกนนิ้ว รบกวนยื่นใบลาย้อนหลัง หรือแจ้งไม่ได้สแกนนิ้วผ่าน LINE นะครับ',
-    cfg.LIFF_URL ? '👉 เปิดระบบได้ที่: ' + cfg.LIFF_URL : ''
-  ].filter(Boolean).join('\n');
+  const msg = buildAbsentReminderText(empId, emp.name, workDate, detailText);
   sendLinePush(emp.line_user_id, msg);
   return { sent: true, name: emp.name };
 }

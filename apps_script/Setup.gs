@@ -163,13 +163,15 @@ function ensureVacationQuotaColumn() {
     }
     repoClearCache();
   }
-  cache.put('has_vac_quota_col', '1', 21600);
+  cache.put('has_vac_quota_col', '1', 3600);
 }
 
 /**
  * สร้างแท็บ Frame_Finding และ Site_Measure ใน Factory_Payroll_DB อัตโนมัติหากยังไม่มี
  */
 function ensureBonusSheets() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('has_bonus_sheets_v1') === '1') return;
   const ss = repoGetMainDb();
   [SHEETS.FRAME_FINDING, SHEETS.SITE_MEASURE, SHEETS.COMMISSION_MONTHLY, SHEETS.PAYROLL_MONTHLY_LOG].forEach(name => {
     const headers = DB_SCHEMA[name];
@@ -183,18 +185,24 @@ function ensureBonusSheets() {
       sheet.autoResizeColumns(1, headers.length);
     }
   });
+  try { cache.put('has_bonus_sheets_v1', '1', 3600); } catch (_) {}
 }
 
 /**
  * เพิ่มคอลัมน์ข้อมูลทะเบียนพนักงาน & กองทุนฯ (N-U) ต่อท้ายแท็บ Employees อัตโนมัติหากยังไม่มี
  */
 function ensureEmployeeProfileColumns() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('has_emp_profile_cols_v1') === '1') return;
   const sheet = repoGetMainDb().getSheetByName(SHEETS.EMPLOYEES);
   if (!sheet || sheet.getLastRow() < 1) return;
   const lastCol = sheet.getLastColumn();
   const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
   const missing = DB_SCHEMA.Employees.filter(col => headers.indexOf(col) === -1);
-  if (!missing.length) return;
+  if (!missing.length) {
+    try { cache.put('has_emp_profile_cols_v1', '1', 3600); } catch (_) {}
+    return;
+  }
 
   const startCol = lastCol + 1;
   if (startCol + missing.length - 1 > sheet.getMaxColumns()) {
@@ -204,4 +212,5 @@ function ensureEmployeeProfileColumns() {
     .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
   sheet.getRange(2, startCol, Math.max(1, sheet.getMaxRows() - 1), missing.length).setNumberFormat('@');
   repoClearCache();
+  try { cache.put('has_emp_profile_cols_v1', '1', 3600); } catch (_) {}
 }

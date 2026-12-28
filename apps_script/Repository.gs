@@ -28,12 +28,19 @@ function generateId(prefix) {
   return `${prefix}-${ts}-${rand}`;
 }
 
+let _MEM_MAIN_DB = null;
+
 function repoGetMainDb() {
+  if (_MEM_MAIN_DB) return _MEM_MAIN_DB;
   const cfg = getAppConfig();
-  if (cfg.SHEET_ID) return SpreadsheetApp.openById(cfg.SHEET_ID);
+  if (cfg.SHEET_ID) {
+    _MEM_MAIN_DB = SpreadsheetApp.openById(cfg.SHEET_ID);
+    return _MEM_MAIN_DB;
+  }
   const active = SpreadsheetApp.getActiveSpreadsheet();
   if (!active) throw new Error('ไม่พบ Spreadsheet กรุณาตั้งค่า Script Property: SHEET_ID');
-  return active;
+  _MEM_MAIN_DB = active;
+  return _MEM_MAIN_DB;
 }
 
 /**
@@ -131,10 +138,16 @@ function repoReadSheet(sheet) {
 }
 
 const _MEM_SHEET_CACHE = {};
+const _MEM_RAW_CACHE = {};
 
 function repoInvalidateMemCache(sheetName) {
   if (sheetName) delete _MEM_SHEET_CACHE[sheetName];
   else Object.keys(_MEM_SHEET_CACHE).forEach(k => delete _MEM_SHEET_CACHE[k]);
+}
+
+function repoInvalidateRawMemCache(year) {
+  if (year) delete _MEM_RAW_CACHE[String(year)];
+  else Object.keys(_MEM_RAW_CACHE).forEach(k => delete _MEM_RAW_CACHE[k]);
 }
 
 function repoReadAll(sheetName) {
@@ -145,7 +158,11 @@ function repoReadAll(sheetName) {
 }
 
 function repoReadRawByYear(year) {
-  return repoReadSheet(repoGetRawSheet(year));
+  const y = String(year || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy'));
+  if (_MEM_RAW_CACHE[y]) return _MEM_RAW_CACHE[y];
+  const res = repoReadSheet(repoGetRawSheet(y));
+  _MEM_RAW_CACHE[y] = res;
+  return res;
 }
 
 function repoWriteRowsAt(sheet, startRow, rows) {
@@ -175,6 +192,7 @@ function repoAppendRawBulk(year, objs) {
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(h => String(h).trim());
   const rows = objs.map(o => headers.map(h => (o[h] !== undefined && o[h] !== null ? o[h] : '')));
   repoWriteRowsAt(sheet, sheet.getLastRow() + 1, rows);
+  repoInvalidateRawMemCache(year);
 }
 
 function repoAppendRow(sheetName, obj) {
@@ -226,25 +244,31 @@ function repoCacheGet(key, ttlSec, loader) {
 
 function repoClearCache() {
   repoInvalidateMemCache();
+  repoInvalidateRawMemCache();
   try {
     CacheService.getScriptCache().removeAll(['cache_settings', 'cache_settings_v2', 'cache_settings_v3', 'cache_employees', 'cache_holidays', 'cache_holidays_map']);
   } catch (_) {}
 }
 
+let _MEM_MIGRATED_GRACE = false;
+
 function repoGetSettings() {
   // One-time migration (รันก่อนอ่าน cache เพื่อให้มีผลทันทีไม่ติด cache เก่า)
-  try {
-    const props = PropertiesService.getScriptProperties();
-    if (props.getProperty('MIGRATED_GRACE_LATE_5_V2') !== '1') {
-      const { sheet, rows } = repoReadAll(SHEETS.SETTINGS);
-      const hit = rows.find(r => String(r.key).trim() === 'GRACE_LATE_MINUTES');
-      if (hit && (String(hit.value).trim() === '0' || String(hit.value).trim() === '')) {
-        sheet.getRange(hit._rowIndex, 2).setValue('5');
+  if (!_MEM_MIGRATED_GRACE) {
+    try {
+      const props = PropertiesService.getScriptProperties();
+      if (props.getProperty('MIGRATED_GRACE_LATE_5_V2') !== '1') {
+        const { sheet, rows } = repoReadAll(SHEETS.SETTINGS);
+        const hit = rows.find(r => String(r.key).trim() === 'GRACE_LATE_MINUTES');
+        if (hit && (String(hit.value).trim() === '0' || String(hit.value).trim() === '')) {
+          sheet.getRange(hit._rowIndex, 2).setValue('5');
+        }
+        props.setProperty('MIGRATED_GRACE_LATE_5_V2', '1');
+        repoClearCache();
       }
-      props.setProperty('MIGRATED_GRACE_LATE_5_V2', '1');
-      repoClearCache();
-    }
-  } catch (_) {}
+      _MEM_MIGRATED_GRACE = true;
+    } catch (_) {}
+  }
 
   return repoCacheGet('cache_settings_v3', 300, function () {
     const out = Object.assign({}, DEFAULT_SETTINGS);
@@ -282,13 +306,14 @@ function repoGetEmployees() {
 }
 
 function repoGetHolidayMap() {
-  // แท็บ Holidays มีไม่กี่แถว อ่านสดทุกครั้งเพื่อให้การเพิ่ม/ลบวันหยุดมีผลทันทีโดยไม่ติด Cache
-  const map = {};
-  repoReadAll(SHEETS.HOLIDAYS).rows.forEach(h => {
-    const d = String(h.holiday_date || '').trim();
-    if (d) map[d] = String(h.holiday_name || 'วันหยุดนักขัตฤกษ์').trim();
+  return repoCacheGet('cache_holidays_map', 300, function () {
+    const map = {};
+    repoReadAll(SHEETS.HOLIDAYS).rows.forEach(h => {
+      const d = String(h.holiday_date || '').trim();
+      if (d) map[d] = String(h.holiday_name || 'วันหยุดนักขัตฤกษ์').trim();
+    });
+    return map;
   });
-  return map;
 }
 
 function repoGetHolidaySet() {
@@ -515,9 +540,21 @@ function withScriptLock(fn) {
   if (!lock.tryLock(30000)) {
     throw new Error('ขณะนี้มีผู้ใช้งานพร้อมกันหลายคน กรุณาลองใหม่อีกครั้งในอีกสักครู่ครับ');
   }
+  let succeeded = false;
+  let result;
   try {
-    return fn();
+    result = (typeof runWithDeferredLinePush === 'function')
+      ? runWithDeferredLinePush(fn)
+      : fn();
+    succeeded = true;
   } finally {
     lock.releaseLock();
+    if (!succeeded && typeof clearDeferredLinePushes === 'function') {
+      clearDeferredLinePushes();
+    }
   }
+  if (typeof flushDeferredLinePushes === 'function') {
+    try { flushDeferredLinePushes(); } catch (e) { Logger.log('flushDeferredLinePushes err: ' + e.message); }
+  }
+  return result;
 }

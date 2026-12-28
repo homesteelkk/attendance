@@ -18,7 +18,7 @@
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
-    body { font-family: 'IBM Plex Sans Thai', 'Segoe UI', Tahoma, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; }
+    body { font-family: 'IBM Plex Sans Thai', 'Segoe UI', Tahoma, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
     button, input, select, textarea { font-family: inherit; font-size: 14px; }
     .hidden { display: none !important; }
 
@@ -316,6 +316,13 @@
     .mx-filter input { width: 15px; height: 15px; }
 
     .mobile-nav { display: none; }
+    .mobile-drawer-bg { position: fixed; inset: 0; background: rgba(15,23,42,.45); backdrop-filter: blur(2px); z-index: 160; display: flex; align-items: flex-end; justify-content: center; }
+    .mobile-drawer { width: 100%; max-width: 480px; background: var(--surface); border-radius: 20px 20px 0 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 40px rgba(15,23,42,.22); max-height: 82vh; overflow-y: auto; }
+    .mobile-drawer-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); font-weight: 700; font-size: 15px; }
+    .mobile-drawer-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .mobile-drawer-btn { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-weight: 600; font-size: 13.5px; cursor: pointer; text-align: left; }
+    .mobile-drawer-btn.active { background: var(--brand-soft); border-color: var(--brand-2); color: var(--brand); }
+    .mobile-drawer-btn .ico { font-size: 18px; }
     @media (max-width: 900px) {
       .app { grid-template-columns: 1fr; }
       .sidebar { display: none; }
@@ -481,7 +488,7 @@
                 <summary class="btn btn-ghost btn-sm">⋯ เพิ่มเติม</summary>
                 <div class="more-pop">
                   <button onclick="this.closest('details').removeAttribute('open'); downloadAttendanceMatrixExcel()">⬇️ ส่งออกเป็น Excel</button>
-                  <button onclick="this.closest('details').removeAttribute('open'); loadMatrix()">🔄 รีเฟรชตาราง</button>
+                  <button onclick="this.closest('details').removeAttribute('open'); loadMatrix(true)">🔄 รีเฟรชตาราง</button>
                 </div>
               </details>
             </div>
@@ -908,7 +915,7 @@
             <div class="pay-toolbar-group">
               <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="คำนวณสรุปบัญชีของเดือนที่เลือกใหม่จากข้อมูลเวลา/ลา/OT/เงินเดือนจริง">📊 คำนวณ & บันทึกยอดเดือนนี้</button>
               <button class="btn btn-ghost btn-sm" onclick="importLegacyAccounting()" title="ดึงยอดเดือนเก่า (เช่น ม.ค.–ส.ค.) ที่เคยทำไว้ในไฟล์เงินเดือนเดิมมาเก็บในระบบ (ทำครั้งเดียว)">📥 นำเข้ายอดเก่าจาก Sheet</button>
-              <button class="btn btn-ghost btn-sm" onclick="loadAccountingSummary()">🔄 รีเฟรช</button>
+              <button class="btn btn-ghost btn-sm" onclick="loadAccountingSummary(true)">🔄 รีเฟรช</button>
             </div>
             <div class="pay-toolbar-group">
               <button class="btn btn-soft-blue btn-sm" onclick="printAccountingSummary()">🖨️ พิมพ์ส่งบัญชี</button>
@@ -1037,16 +1044,29 @@
       </section>
     </main>
 
-    <nav class="mobile-nav" style="grid-template-columns:repeat(8,1fr);">
+    <nav class="mobile-nav">
       <button class="active" data-tab="overview"><span class="ico">📊</span>ภาพรวม<span class="dot hidden" data-exc-count>0</span></button>
-      <button data-tab="matrix"><span class="ico">🗓️</span>ตาราง</button>
-      <button data-tab="person"><span class="ico">👤</span>รายคน</button>
+      <button data-tab="matrix"><span class="ico">🗓️</span>รายเดือน</button>
       <button data-tab="pending"><span class="ico">⏳</span>อนุมัติ<span class="dot hidden" data-pending-count>0</span></button>
-      <button data-tab="import"><span class="ico">📥</span>นำเข้า</button>
       <button data-tab="payroll"><span class="ico">💰</span>เงินเดือน</button>
-      <button data-tab="close"><span class="ico">🔒</span>ปิดงวด</button>
-      <button data-tab="settings"><span class="ico">⚙️</span>ตั้งค่า</button>
+      <button type="button" id="mobileMoreBtn" onclick="toggleMobileMoreDrawer(true)"><span class="ico">☰</span>เพิ่มเติม</button>
     </nav>
+    <div id="mobileMoreDrawer" class="mobile-drawer-bg hidden" onclick="if(event.target===this) toggleMobileMoreDrawer(false)">
+      <div class="mobile-drawer">
+        <div class="mobile-drawer-head">
+          <span>เมนูเพิ่มเติม</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleMobileMoreDrawer(false)">✕ ปิด</button>
+        </div>
+        <div class="mobile-drawer-grid">
+          <button type="button" class="mobile-drawer-btn" data-tab="person"><span class="ico">👤</span>ตรวจสอบรายคน</button>
+          <button type="button" class="mobile-drawer-btn" data-tab="import"><span class="ico">📥</span>นำเข้าเวลาสแกน</button>
+          <button type="button" class="mobile-drawer-btn" data-tab="accounting"><span class="ico">📑</span>สรุปบัญชีเงินเดือน</button>
+          <button type="button" class="mobile-drawer-btn" data-tab="close"><span class="ico">🔒</span>ปิดงวด & ส่งออก</button>
+          <button type="button" class="mobile-drawer-btn" data-tab="settings"><span class="ico">⚙️</span>ตั้งค่าระบบ</button>
+          <button type="button" class="mobile-drawer-btn" onclick="toggleMobileMoreDrawer(false); logout()"><span class="ico">↩</span>ออกจากระบบ</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="modalRoot"></div>
@@ -1189,6 +1209,57 @@
     let INIT_CACHE = null;
     let _bgSyncTimer = null;
     let _bgSyncSeq = 0;
+
+    // Q4: Per-yearMonth client cache & session-level logo cache
+    const TAB_CACHE_TTL_MS = 60000;
+    let TAB_CACHE = {};
+    let LOGO_DATA_URL = '';
+    // Q7: Unsaved edits dirty state
+    let PAYROLL_DIRTY = false;
+    let EMP_DIRTY = false;
+    let LAST_MONTH_VAL = '';
+
+    function getTabCache(ym, key, subKey) {
+      const bucket = TAB_CACHE[ym];
+      if (!bucket) return null;
+      if (subKey !== undefined) return (bucket[key] && bucket[key][subKey]) || null;
+      return bucket[key] || null;
+    }
+    function setTabCache(ym, key, data, subKey) {
+      if (!ym) return;
+      if (!TAB_CACHE[ym]) TAB_CACHE[ym] = {};
+      const entry = { data, ts: Date.now() };
+      if (subKey !== undefined) {
+        if (!TAB_CACHE[ym][key]) TAB_CACHE[ym][key] = {};
+        TAB_CACHE[ym][key][subKey] = entry;
+      } else {
+        TAB_CACHE[ym][key] = entry;
+      }
+    }
+    function invalidateTabCache(ym, keys) {
+      if (!ym) { TAB_CACHE = {}; return; }
+      if (!TAB_CACHE[ym]) return;
+      if (Array.isArray(keys)) keys.forEach(k => { delete TAB_CACHE[ym][k]; });
+      else delete TAB_CACHE[ym];
+    }
+    function isCacheStale(entry) {
+      return !entry || (Date.now() - entry.ts) > TAB_CACHE_TTL_MS;
+    }
+    async function confirmDiscardUnsaved() {
+      if (!PAYROLL_DIRTY && !EMP_DIRTY) return true;
+      const ok = await modal({
+        title: 'มีการแก้ไขที่ยังไม่บันทึก',
+        body: 'คุณมีการแก้ไขข้อมูลที่ยังไม่ได้กดบันทึก ต้องการละทิ้งการแก้ไขและดำเนินการต่อใช่หรือไม่?',
+        confirmText: 'ละทิ้งการแก้ไข',
+        confirmClass: 'btn-danger'
+      });
+      if (ok) { PAYROLL_DIRTY = false; EMP_DIRTY = false; }
+      return !!ok;
+    }
+    function toggleMobileMoreDrawer(open) {
+      const el = $('mobileMoreDrawer');
+      if (el) el.classList.toggle('hidden', !open);
+    }
     function snapshotInit() {
       if (!INIT_CACHE) return null;
       return JSON.parse(JSON.stringify({
@@ -1236,10 +1307,12 @@
           STATE.locked = String(res.period.status).toLowerCase() === 'locked';
           refreshInitFromCache();
           if (STATE.currentTab === 'matrix') {
-            callSilent('adminGetMonthlyMatrix', ym).then(mx => { if (mySeq === _bgSyncSeq) { MATRIX_DATA = mx; renderMatrix(); } }).catch(() => {});
+            callSilent('adminGetMonthlyMatrix', ym).then(mx => { if (mySeq === _bgSyncSeq) { setTabCache(ym, 'matrix', mx); MATRIX_DATA = mx; renderMatrix(); } }).catch(() => {});
           } else if (STATE.currentTab === 'person' && $('empSelect').value) {
-            callSilent('adminGetIndividualTimesheet', $('empSelect').value, ym).then(p => { if (mySeq === _bgSyncSeq) renderPerson(p); }).catch(() => {});
+            const curEmp = $('empSelect').value;
+            callSilent('adminGetIndividualTimesheet', curEmp, ym).then(p => { if (mySeq === _bgSyncSeq) { setTabCache(ym, 'person', p, curEmp); renderPerson(p); } }).catch(() => {});
           }
+          invalidateTabCache(ym, ['payroll', 'commission']);
         } catch (_) {}
       }, delayMs);
     }
@@ -1291,11 +1364,17 @@
       const MIN_SYSTEM_YM = '2026-12';
       const initYm = ymNow();
       $('monthPicker').value = initYm < MIN_SYSTEM_YM ? MIN_SYSTEM_YM : initYm;
-      $('monthPicker').addEventListener('change', () => {
+      LAST_MONTH_VAL = $('monthPicker').value;
+      $('monthPicker').addEventListener('change', async () => {
+        if (PAYROLL_DIRTY || EMP_DIRTY) {
+          const ok = await confirmDiscardUnsaved();
+          if (!ok) { $('monthPicker').value = LAST_MONTH_VAL; return; }
+        }
         if (!$('monthPicker').value || $('monthPicker').value < MIN_SYSTEM_YM) {
           $('monthPicker').value = MIN_SYSTEM_YM;
           toast('ระบบเริ่มใช้งานตั้งแต่เดือนธันวาคม 2569 เป็นต้นไปครับ', 'info');
         }
+        LAST_MONTH_VAL = $('monthPicker').value;
         updatePageHeader();
         loadInit();
       });
@@ -1305,7 +1384,10 @@
         const n = parseImport($('importInput').value).length;
         $('importPreview').textContent = n ? `พบ ${n} บรรทัด` : '';
       });
-      document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+      document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { toggleMobileMoreDrawer(false); switchTab(b.dataset.tab); }));
+      window.addEventListener('beforeunload', e => {
+        if (PAYROLL_DIRTY || EMP_DIRTY) { e.preventDefault(); e.returnValue = ''; }
+      });
       if (SECRET) loadInit(true);
     });
 
@@ -1341,6 +1423,7 @@
         root.innerHTML = '';
         try {
           await call('adminUpdatePeriodCutoff', ym, val);
+          invalidateTabCache();
           toast(`ตั้งวันตัดรอบงวด ${ymLabel(ym)} เป็น ${fmtDashDate(val)} เรียบร้อยแล้ว`, 'success');
           loadInit();
         } catch (err) { toast(err.message, 'error'); }
@@ -1417,16 +1500,22 @@
       } finally { $('loginBtn').disabled = false; }
     }
 
-    function switchTab(tab) {
+    async function switchTab(tab) {
+      if (tab !== STATE.currentTab && (PAYROLL_DIRTY || EMP_DIRTY)) {
+        const ok = await confirmDiscardUnsaved();
+        if (!ok) return;
+      }
       STATE.currentTab = tab;
       document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      const moreBtn = $('mobileMoreBtn');
+      if (moreBtn) moreBtn.classList.toggle('active', ['person', 'import', 'accounting', 'close', 'settings'].includes(tab));
       Object.keys(TAB_META).forEach(t => $('tab-' + t).classList.toggle('hidden', t !== tab));
       updatePageHeader();
       if (tab === 'matrix') loadMatrix();
       if (tab === 'person') loadPerson();
-      if (tab === 'payroll') { loadPayroll(); loadBonuses(); }
+      if (tab === 'payroll') loadPayroll();
       if (tab === 'accounting') loadAccountingSummary();
-      if (tab === 'settings') { loadEmpDirectory(); loadHolidays(); }
+      if (tab === 'settings') loadEmpDirectory();
     }
 
     let MATRIX_DATA = null;
@@ -1443,9 +1532,26 @@
       if (MATRIX_DATA) renderMatrix();
     }
 
-    async function loadMatrix() {
+    async function loadMatrix(forceReload) {
+      const ym = $('monthPicker').value;
+      const cached = !forceReload ? getTabCache(ym, 'matrix') : null;
+      if (cached) {
+        MATRIX_DATA = cached.data;
+        setMatrixMode(MATRIX_MODE);
+        if (isCacheStale(cached)) {
+          callSilent('adminGetMonthlyMatrix', ym).then(res => {
+            setTabCache(ym, 'matrix', res);
+            if ($('monthPicker').value === ym && STATE.currentTab === 'matrix') {
+              MATRIX_DATA = res;
+              setMatrixMode(MATRIX_MODE);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
       try {
-        const res = await call('adminGetMonthlyMatrix', $('monthPicker').value);
+        const res = await call('adminGetMonthlyMatrix', ym);
+        setTabCache(ym, 'matrix', res);
         MATRIX_DATA = res;
         setMatrixMode(MATRIX_MODE);
       } catch (err) { toast(err.message, 'error'); }
@@ -1709,6 +1815,7 @@
           close();
           try {
             await call('adminCorrectAttendance', c.date, r.employee_id, newIn, newOut, finalNote, reason);
+            invalidateTabCache($('monthPicker').value, ['matrix', 'person', 'payroll', 'commission']);
             const msg = `บันทึกแล้ว: ${r.nickname || r.name} ${shortDate(c.date)} เวลา ${newIn || '-'}–${newOut || '-'}${isOff ? ' (นอกสถานที่)' : ''}`;
             toast(msg, 'success', canUndo ? {
               label: '↩ เลิกทำ',
@@ -1886,11 +1993,28 @@
       if (prev && STATE.employees.some(e => String(e.employee_id) === prev)) sel.value = prev;
     }
 
-    async function loadPerson() {
+    async function loadPerson(forceReload) {
       const empId = $('empSelect').value;
+      const ym = $('monthPicker').value;
       if (!empId) { $('personTable').innerHTML = emptyState('👥', 'กรุณาเพิ่มพนักงานในชีต Employees ก่อนครับ'); return; }
-      try { renderPerson(await call('adminGetIndividualTimesheet', empId, $('monthPicker').value)); }
-      catch (err) { toast(err.message, 'error'); }
+      const cached = !forceReload ? getTabCache(ym, 'person', empId) : null;
+      if (cached) {
+        renderPerson(cached.data);
+        if (isCacheStale(cached)) {
+          callSilent('adminGetIndividualTimesheet', empId, ym).then(res => {
+            setTabCache(ym, 'person', res, empId);
+            if ($('monthPicker').value === ym && $('empSelect').value === empId && STATE.currentTab === 'person') {
+              renderPerson(res);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
+      try {
+        const res = await call('adminGetIndividualTimesheet', empId, ym);
+        setTabCache(ym, 'person', res, empId);
+        renderPerson(res);
+      } catch (err) { toast(err.message, 'error'); }
     }
 
     let PERSON_DATA = null;
@@ -2779,6 +2903,7 @@
       if (!rows.length) { toast('กรุณาวางข้อมูลก่อนครับ', 'error'); return; }
       try {
         const res = await call('adminImportManualAttendance', rows);
+        invalidateTabCache();
         $('importResult').innerHTML = `<div class="callout"><span>✅</span><div>นำเข้าใหม่ <b>${res.inserted}</b> รายการ • ข้ามซ้ำ <b>${res.skipped}</b> รายการ</div></div>`;
         toast('นำเข้าและคำนวณเรียบร้อยแล้ว', 'success');
         $('importInput').value = '';
@@ -2787,7 +2912,8 @@
     }
 
     async function recomputeMonth() {
-      try { const res = await call('adminRecomputeMonth', $('monthPicker').value); toast(`คำนวณเรียบร้อย (${res.rowsGenerated} แถว)`, 'success'); loadInit(); }
+      const ym = $('monthPicker').value;
+      try { const res = await call('adminRecomputeMonth', ym); invalidateTabCache(ym); toast(`คำนวณเรียบร้อย (${res.rowsGenerated} แถว)`, 'success'); loadInit(); }
       catch (err) { toast(err.message, 'error'); }
     }
 
@@ -2979,36 +3105,64 @@
     let PAYROLL_TS_CACHE = {};
     const fmtBaht = n => Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-    async function loadPayroll() {
+    function renderPayrollStats(emps) {
+      const list = emps || [];
+      const sumNet = list.reduce((s, e) => s + Number(e.net_pay || 0), 0);
+      const sumOt = list.reduce((s, e) => s + Number(e.ot_baht || 0), 0);
+      const sumSso = list.reduce((s, e) => s + Math.abs(Number(e.sso || 0)), 0);
+      const sumTax = list.reduce((s, e) => s + Math.abs(Number(e.tax || 0)), 0);
+
+      $('payrollStats').innerHTML = [
+        statCard('👥', 'var(--brand-soft)', 'พนักงานในงวด', list.length, 'คน'),
+        statCard('💵', 'var(--green-soft)', 'ยอดจ่ายสุทธิรวม', fmtBaht(sumNet), 'บาท'),
+        statCard('⏰', 'var(--amber-soft)', 'OT รวม', fmtBaht(sumOt), 'บาท'),
+        statCard('🏥', '#f1f5f9', 'ประกันสังคมรวม', fmtBaht(sumSso), 'บาท'),
+        statCard('🧾', 'var(--violet-soft)', 'ภาษี (PND 1) รวม', fmtBaht(sumTax), 'บาท')
+      ].join('');
+    }
+
+    function applyPayrollData(res) {
+      if (res && res.logoDataUrl) LOGO_DATA_URL = res.logoDataUrl;
+      else if (res && !res.logoDataUrl && LOGO_DATA_URL) res.logoDataUrl = LOGO_DATA_URL;
+      PAYROLL_CACHE = res;
+      if (res.sheetUrl) {
+        $('openPayrollSheetLink').href = res.sheetUrl;
+        $('openPayrollSheetLink').classList.remove('hidden');
+      }
+      const emps = res.employees || [];
+      renderPayrollStats(emps);
+      if (!emps.length) {
+        $('payrollTableWrap').innerHTML = emptyState('📄', 'ไม่พบข้อมูลพนักงานในชีต Calculation');
+        return;
+      }
+      if (PAYROLL_SELECTED_IDX >= emps.length) PAYROLL_SELECTED_IDX = 0;
+      renderPayrollSplit();
+    }
+
+    async function loadPayroll(forceReload) {
+      const ym = $('monthPicker').value;
       PAYROLL_TS_CACHE = {};
+      const cached = !forceReload ? getTabCache(ym, 'payroll') : null;
+      if (cached) {
+        applyPayrollData(cached.data);
+        if (isCacheStale(cached)) {
+          callSilent('adminGetPayrollData', ym, !!LOGO_DATA_URL).then(res => {
+            if (res && res.logoDataUrl) LOGO_DATA_URL = res.logoDataUrl;
+            else if (res && !res.logoDataUrl && LOGO_DATA_URL) res.logoDataUrl = LOGO_DATA_URL;
+            setTabCache(ym, 'payroll', res);
+            if ($('monthPicker').value === ym && STATE.currentTab === 'payroll' && !PAYROLL_DIRTY) {
+              applyPayrollData(res);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
       try {
-        const res = await call('adminGetPayrollData', $('monthPicker').value);
-        PAYROLL_CACHE = res;
-        if (res.sheetUrl) {
-          $('openPayrollSheetLink').href = res.sheetUrl;
-          $('openPayrollSheetLink').classList.remove('hidden');
-        }
-
-        const emps = res.employees || [];
-        const sumNet = emps.reduce((s, e) => s + Number(e.net_pay || 0), 0);
-        const sumOt = emps.reduce((s, e) => s + Number(e.ot_baht || 0), 0);
-        const sumSso = emps.reduce((s, e) => s + Math.abs(Number(e.sso || 0)), 0);
-        const sumTax = emps.reduce((s, e) => s + Math.abs(Number(e.tax || 0)), 0);
-
-        $('payrollStats').innerHTML = [
-          statCard('👥', 'var(--brand-soft)', 'พนักงานในงวด', emps.length, 'คน'),
-          statCard('💵', 'var(--green-soft)', 'ยอดจ่ายสุทธิรวม', fmtBaht(sumNet), 'บาท'),
-          statCard('⏰', 'var(--amber-soft)', 'OT รวม', fmtBaht(sumOt), 'บาท'),
-          statCard('🏥', '#f1f5f9', 'ประกันสังคมรวม', fmtBaht(sumSso), 'บาท'),
-          statCard('🧾', 'var(--violet-soft)', 'ภาษี (PND 1) รวม', fmtBaht(sumTax), 'บาท')
-        ].join('');
-
-        if (!emps.length) {
-          $('payrollTableWrap').innerHTML = emptyState('📄', 'ไม่พบข้อมูลพนักงานในชีต Calculation');
-          return;
-        }
-        if (PAYROLL_SELECTED_IDX >= emps.length) PAYROLL_SELECTED_IDX = 0;
-        renderPayrollSplit();
+        const res = await call('adminGetPayrollData', ym, !!LOGO_DATA_URL);
+        if (res && res.logoDataUrl) LOGO_DATA_URL = res.logoDataUrl;
+        else if (res && !res.logoDataUrl && LOGO_DATA_URL) res.logoDataUrl = LOGO_DATA_URL;
+        setTabCache(ym, 'payroll', res);
+        applyPayrollData(res);
       } catch (err) {
         $('payrollStats').innerHTML = '';
         $('payrollTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(err.message)}</div></div>`;
@@ -3072,7 +3226,11 @@
       }).join('');
     }
 
-    function selectPayrollEmp(idx) {
+    async function selectPayrollEmp(idx) {
+      if (idx !== PAYROLL_SELECTED_IDX && PAYROLL_DIRTY) {
+        const ok = await confirmDiscardUnsaved();
+        if (!ok) return;
+      }
       PAYROLL_SELECTED_IDX = idx;
       renderPayrollListOnly();
       renderPayrollDetail();
@@ -3118,7 +3276,7 @@
             </div>
             <div class="pay-field">
               <label>ฐานเงินเดือน</label>
-              <input id="piSalary" type="number" step="0.01" min="0" value="${Number(e.base_salary) || 0}" oninput="updatePayrollLive()" />
+              <input id="piSalary" type="number" step="0.01" min="0" value="${Number(e.base_salary) || 0}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field"><label class="card-sub">OTx1.5 (อัตโนมัติ)</label><div id="piOtAuto" class="pay-auto-val">${fmtBaht(e.ot_baht)}</div></div>
             <div class="pay-field"><label class="card-sub">ค่าคอมมิชชั่น</label><div class="pay-auto-val">${fmtBaht(e.commission)}</div></div>
@@ -3128,21 +3286,21 @@
               <div>
                 <label>เบี้ยขยัน</label>
                 <div class="pay-quick-btns">
-                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=0;updatePayrollLive()">0</button>
-                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=500;updatePayrollLive()">500</button>
-                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=650;updatePayrollLive()">650</button>
-                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=800;updatePayrollLive()">800</button>
+                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=0;updatePayrollLive(true)">0</button>
+                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=500;updatePayrollLive(true)">500</button>
+                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=650;updatePayrollLive(true)">650</button>
+                  <button type="button" class="pay-quick-btn" onclick="$('piDil').value=800;updatePayrollLive(true)">800</button>
                 </div>
               </div>
-              <input id="piDil" type="number" step="1" min="0" value="${Number(e.diligence) || 0}" oninput="updatePayrollLive()" />
+              <input id="piDil" type="number" step="1" min="0" value="${Number(e.diligence) || 0}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field">
               <label>ค่าประจำตำแหน่งงาน</label>
-              <input id="piPos" type="number" step="0.01" min="0" value="${Number(e.position_allowance) || 0}" oninput="updatePayrollLive()" />
+              <input id="piPos" type="number" step="0.01" min="0" value="${Number(e.position_allowance) || 0}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field">
               <label>เงินพิเศษ / เงินเพิ่มค่ามือถือ</label>
-              <input id="piPhone" type="number" step="0.01" min="0" value="${Number(e.phone_allowance) || 0}" oninput="updatePayrollLive()" />
+              <input id="piPhone" type="number" step="0.01" min="0" value="${Number(e.phone_allowance) || 0}" oninput="updatePayrollLive(true)" />
             </div>
           </div>
 
@@ -3154,31 +3312,31 @@
             <div class="pay-field"><label class="card-sub">หักขาดงาน (อัตโนมัติ)</label><div id="piAbsAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_absent))}</div></div>
             <div class="pay-field">
               <label>หักขาดวันห้ามหยุด</label>
-              <input id="piForbid" type="number" step="0.01" min="0" value="${absNum(e.deduct_forbid_absent)}" oninput="updatePayrollLive()" />
+              <input id="piForbid" type="number" step="0.01" min="0" value="${absNum(e.deduct_forbid_absent)}" oninput="updatePayrollLive(true)" />
             </div>
             ${buildForbidShortfallBox(e)}
             <div class="pay-field"><label class="card-sub">หักเงินมาทำงานสาย (อัตโนมัติ)</label><div id="piLateAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_late))}</div></div>
             <div class="pay-field">
               <label>หักค่าเสียหายจากการทำงาน</label>
-              <input id="piDmg" type="number" step="0.01" min="0" value="${absNum(e.deduct_damage)}" oninput="updatePayrollLive()" />
+              <input id="piDmg" type="number" step="0.01" min="0" value="${absNum(e.deduct_damage)}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field">
               <label>หักค่าชุดยูนิฟอร์ม</label>
-              <input id="piUniform" type="number" step="0.01" min="0" value="${absNum(e.deduct_uniform)}" oninput="updatePayrollLive()" />
+              <input id="piUniform" type="number" step="0.01" min="0" value="${absNum(e.deduct_uniform)}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field">
               <label>หักค่าซื้อสินค้า + สวัสดิการ</label>
-              <input id="piGoods" type="number" step="0.01" min="0" value="${absNum(e.deduct_goods)}" oninput="updatePayrollLive()" />
+              <input id="piGoods" type="number" step="0.01" min="0" value="${absNum(e.deduct_goods)}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field"><label class="card-sub">หักกองทุนสำรองเลี้ยงชีพ (PVD)</label><div id="piPvdAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_pvd))}</div></div>
             <div class="pay-field"><label class="card-sub">หักประกันสังคม 5%</label><div id="piSsoAuto" class="pay-auto-val">${fmtBaht(absNum(e.sso))}</div></div>
             <div class="pay-field">
               <label>หักภาษี (ภ.ง.ด.1)</label>
-              <input id="piTax" type="number" step="0.01" min="0" value="${absNum(e.tax)}" oninput="updatePayrollLive()" />
+              <input id="piTax" type="number" step="0.01" min="0" value="${absNum(e.tax)}" oninput="updatePayrollLive(true)" />
             </div>
             <div class="pay-field">
               <label>หักสวัสดิการอื่นๆ / ลืมสแกน</label>
-              <input id="piOther" type="number" step="0.01" min="0" value="${absNum(e.deduct_other)}" oninput="updatePayrollLive()" />
+              <input id="piOther" type="number" step="0.01" min="0" value="${absNum(e.deduct_other)}" oninput="updatePayrollLive(true)" />
             </div>
           </div>
         </div>
@@ -3198,7 +3356,8 @@
             ${i < emps.length - 1 ? '<button class="btn btn-success" onclick="savePayrollInline(true)">💾 บันทึก & คนถัดไป ›</button>' : ''}
           </div>
         </div>`;
-      updatePayrollLive();
+      PAYROLL_DIRTY = false;
+      updatePayrollLive(false);
       prefetchPayrollTimesheet(e);
     }
 
@@ -3255,9 +3414,7 @@
       savePayrollInline(false);
     }
 
-    function updatePayrollLive() {
-      const e = (PAYROLL_CACHE.employees || [])[PAYROLL_SELECTED_IDX];
-      if (!e) return;
+    function computePayrollLiveValues(e) {
       const sal = Number($('piSalary').value) || 0;
       const dil = Number($('piDil').value) || 0;
       const pos = Number($('piPos').value) || 0;
@@ -3289,25 +3446,35 @@
       const netBeforeSso = Math.round(totalEarn - totalDedBeforeSso);
       const totalDedAll = totalDedBeforeSso + ssoAuto + uTax;
       const netPay = Math.ceil(netBeforeSso - ssoAuto - uTax);
+      return { sal, otAuto, absAuto, lateAuto, pvdAuto, ssoAuto, extraEarn, totalEarn, totalDedAll, netPay };
+    }
 
-      if ($('piOtAuto')) $('piOtAuto').textContent = fmtBaht(otAuto);
-      if ($('piAbsAuto')) $('piAbsAuto').textContent = fmtBaht(absAuto);
-      if ($('piLateAuto')) $('piLateAuto').textContent = fmtBaht(lateAuto);
-      if ($('piPvdAuto')) $('piPvdAuto').textContent = fmtBaht(pvdAuto);
-      if ($('piSsoAuto')) $('piSsoAuto').textContent = fmtBaht(ssoAuto);
-      if ($('liveEarnTotal')) $('liveEarnTotal').textContent = '+' + fmtBaht(totalEarn) + ' ฿';
-      if ($('liveDedTotal')) $('liveDedTotal').textContent = '-' + fmtBaht(totalDedAll) + ' ฿';
-      if ($('liveBaseBar')) $('liveBaseBar').textContent = fmtBaht(sal);
-      if ($('liveEarnBar')) $('liveEarnBar').textContent = '+' + fmtBaht(extraEarn);
-      if ($('liveDedBar')) $('liveDedBar').textContent = '-' + fmtBaht(totalDedAll);
-      if ($('liveNetBar')) $('liveNetBar').textContent = fmtBaht(netPay) + ' ฿';
+    function updatePayrollLive(markDirty) {
+      const e = (PAYROLL_CACHE.employees || [])[PAYROLL_SELECTED_IDX];
+      if (!e) return;
+      if (markDirty) PAYROLL_DIRTY = true;
+      const v = computePayrollLiveValues(e);
+
+      if ($('piOtAuto')) $('piOtAuto').textContent = fmtBaht(v.otAuto);
+      if ($('piAbsAuto')) $('piAbsAuto').textContent = fmtBaht(v.absAuto);
+      if ($('piLateAuto')) $('piLateAuto').textContent = fmtBaht(v.lateAuto);
+      if ($('piPvdAuto')) $('piPvdAuto').textContent = fmtBaht(v.pvdAuto);
+      if ($('piSsoAuto')) $('piSsoAuto').textContent = fmtBaht(v.ssoAuto);
+      if ($('liveEarnTotal')) $('liveEarnTotal').textContent = '+' + fmtBaht(v.totalEarn) + ' ฿';
+      if ($('liveDedTotal')) $('liveDedTotal').textContent = '-' + fmtBaht(v.totalDedAll) + ' ฿';
+      if ($('liveBaseBar')) $('liveBaseBar').textContent = fmtBaht(v.sal);
+      if ($('liveEarnBar')) $('liveEarnBar').textContent = '+' + fmtBaht(v.extraEarn);
+      if ($('liveDedBar')) $('liveDedBar').textContent = '-' + fmtBaht(v.totalDedAll);
+      if ($('liveNetBar')) $('liveNetBar').textContent = fmtBaht(v.netPay) + ' ฿';
     }
 
     async function savePayrollInline(goNext) {
       const emps = PAYROLL_CACHE.employees || [];
       const e = emps[PAYROLL_SELECTED_IDX];
       if (!e) return;
+      const ym = $('monthPicker').value;
       const neg = id => { const n = Math.abs(Number($(id).value) || 0); return n ? -n : 0; };
+      const liveVals = computePayrollLiveValues(e);
       const payload = {
         base_salary: Number($('piSalary').value) || 0,
         diligence: Number($('piDil').value) || 0,
@@ -3319,22 +3486,39 @@
         deduct_other: neg('piOther'),
         deduct_forbid_absent: neg('piForbid'),
         tax: neg('piTax'),
-        year_month: $('monthPicker').value
+        year_month: ym
       };
       try {
         await call('adminUpdatePayrollRow', e.rowIndex, payload);
-        Object.assign(e, payload);
+        Object.assign(e, payload, {
+          ot_baht: liveVals.otAuto,
+          deduct_absent: liveVals.absAuto ? -liveVals.absAuto : 0,
+          deduct_late: liveVals.lateAuto ? -liveVals.lateAuto : 0,
+          deduct_pvd: liveVals.pvdAuto ? -liveVals.pvdAuto : 0,
+          sso: liveVals.ssoAuto ? -liveVals.ssoAuto : 0,
+          net_pay: liveVals.netPay
+        });
+        PAYROLL_DIRTY = false;
+        setTabCache(ym, 'payroll', PAYROLL_CACHE);
+        invalidateTabCache(ym, ['accounting']);
         toast(`บันทึกข้อมูลของ ${e.nickname || e.name} เรียบร้อย`, 'success');
         if (goNext && PAYROLL_SELECTED_IDX < emps.length - 1) PAYROLL_SELECTED_IDX++;
+        renderPayrollStats(emps);
         renderPayrollListOnly();
         renderPayrollDetail();
         // รีเฟรชยอดคำนวณสูตรจาก Sheet ในพื้นหลังแบบไม่บล็อกหน้าจอ
         google.script.run.withSuccessHandler(res => {
           if (res && res.employees) {
+            if (res.logoDataUrl) LOGO_DATA_URL = res.logoDataUrl;
+            else if (LOGO_DATA_URL) res.logoDataUrl = LOGO_DATA_URL;
             PAYROLL_CACHE = res;
-            renderPayrollListOnly();
+            setTabCache(ym, 'payroll', res);
+            if ($('monthPicker').value === ym && STATE.currentTab === 'payroll') {
+              renderPayrollStats(res.employees);
+              renderPayrollListOnly();
+            }
           }
-        }).adminGetPayrollData(SECRET, $('monthPicker').value);
+        }).adminGetPayrollData(SECRET, ym, !!LOGO_DATA_URL);
       } catch (err) { toast(err.message, 'error'); }
     }
 
@@ -3344,8 +3528,9 @@
       if (!ok) return;
       try {
         const res = await call('adminSyncTimeClockToPayroll', ym);
+        invalidateTabCache(ym, ['payroll', 'accounting']);
         toast(`ซิงก์เข้า Calculation (${res.calcUpdated} คน) และ Time Clock (${res.rowsWritten} แถว) เรียบร้อย`, 'success');
-        loadPayroll();
+        loadPayroll(true);
       } catch (err) { toast(err.message, 'error'); }
     }
 
@@ -3542,8 +3727,9 @@
         </tr>`;
       }
 
-      const logoImg = PAYROLL_CACHE.logoDataUrl
-        ? `<img src="${PAYROLL_CACHE.logoDataUrl}" alt="Homesteel" style="height:48px; width:auto; margin-right:12px;" />`
+      const slipLogo = PAYROLL_CACHE.logoDataUrl || LOGO_DATA_URL;
+      const logoImg = slipLogo
+        ? `<img src="${slipLogo}" alt="Homesteel" style="height:48px; width:auto; margin-right:12px;" />`
         : '';
 
       return `<div class="slip">
@@ -3647,15 +3833,30 @@
             </tbody>
           </table>
         </div>
+
+        <div class="sig-grid">
+          <div class="sig-box">
+            <div class="sig-line">ลงชื่อ ............................................................</div>
+            <div class="sig-role">( ${esc(e.name)} )</div>
+            <div class="sig-sub">ผู้รับเงิน / Employee • วันที่ ........./........./.............</div>
+          </div>
+          <div class="sig-box">
+            <div class="sig-line">ลงชื่อ ............................................................</div>
+            <div class="sig-role">( ผู้จ่ายเงิน / ผู้ตรวจสอบ )</div>
+            <div class="sig-sub">ประทับตราบริษัท • วันที่ ........./........./.............</div>
+          </div>
+        </div>
       </div>`;
     }
 
     function buildPrintableDocument(slipsHtml, title, forPdf) {
       return `<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>${esc(title)}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
         <style>
           @page { size: A4 portrait; margin: 12mm; }
-          body { font-family: 'Sarabun', 'Segoe UI', Tahoma, sans-serif; color: #111; margin: 0; padding: ${forPdf ? '0' : '14px'}; background: #fff; font-size: 12.5px; }
-          .slip { border: 1.5px solid #1e293b; padding: 16px 18px; margin-bottom: 20px; page-break-after: always; }
+          body { font-family: 'IBM Plex Sans Thai', 'Sarabun', 'Segoe UI', Tahoma, sans-serif; color: #111; margin: 0; padding: ${forPdf ? '0' : '14px'}; background: #fff; font-size: 12.5px; line-height: 1.5; }
+          .slip { border: 1.5px solid #1e293b; padding: 16px 18px; margin-bottom: 20px; page-break-after: always; break-inside: avoid; page-break-inside: avoid; }
           .slip:last-child { page-break-after: auto; }
           .slip-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 10px; }
           .slip-head h2 { margin: 0; font-size: 18px; color: #1e3a8a; }
@@ -3673,22 +3874,58 @@
           .tot-row th { background: #f1f5f9; font-weight: 700; }
           .c { text-align: center; }
           .r { text-align: right; font-variant-numeric: tabular-nums; }
-          .net-tbl { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+          .net-tbl { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; break-inside: avoid; page-break-inside: avoid; }
           .net-tbl td { border: 1px solid #94a3b8; padding: 6px 10px; }
           .pay-row td { background: #dbeafe; color: #1e3a8a; font-size: 15px; }
-          .add-info { margin-top: 10px; border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; background: #f8fafc; }
+          .add-info { margin-top: 10px; border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; background: #f8fafc; break-inside: avoid; page-break-inside: avoid; }
           .add-title { font-weight: 700; margin-bottom: 3px; color: #1e3a8a; }
-          .ytd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+          .ytd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; break-inside: avoid; page-break-inside: avoid; }
           .mini-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
           .mini-tbl th, .mini-tbl td { border: 1px solid #94a3b8; padding: 4px 7px; }
           .mini-tbl thead tr:first-child th { background: #e2e8f0; text-align: left; }
           .mini-tbl thead tr:nth-child(2) th { background: #f8fafc; }
+          .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; break-inside: avoid; page-break-inside: avoid; }
+          .sig-box { border: 1px dashed #94a3b8; border-radius: 6px; padding: 14px 12px 10px; text-align: center; background: #fcfcfd; }
+          .sig-line { margin-top: 16px; font-size: 12px; color: #334155; }
+          .sig-role { font-weight: 600; font-size: 12px; margin-top: 4px; color: #0f172a; }
+          .sig-sub { font-size: 10.5px; color: #64748b; margin-top: 3px; }
+          .print-bar { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-bottom: 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+          .print-bar label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; user-select: none; }
           @media print { body { padding: 0; } .no-print { display: none; } }
         </style></head><body>
-        ${forPdf ? '' : `<div class="no-print" style="margin-bottom:14px; text-align:right;">
-          <button onclick="window.print()" style="padding:8px 18px; background:#1d4ed8; color:#fff; border:none; border-radius:8px; cursor:pointer; font-size:14px;">🖨️ สั่งพิมพ์ / บันทึก PDF</button>
+        ${forPdf ? '' : `<div class="no-print print-bar">
+          <label><input type="checkbox" id="toggleHideZero" onchange="toggleZeroRows(this.checked)" /> ซ่อนรายการที่เป็น 0.00</label>
+          <button onclick="window.print()" style="padding:8px 18px; background:#1d4ed8; color:#fff; border:none; border-radius:8px; cursor:pointer; font-size:14px; font-weight:600;">🖨️ สั่งพิมพ์ / บันทึก PDF</button>
         </div>`}
         ${slipsHtml}
+        ${forPdf ? '' : `<script>
+          function toggleZeroRows(hide) {
+            document.querySelectorAll('.slip-tbl tbody').forEach(function(tb) {
+              if (!tb.dataset.fullHtml) tb.dataset.fullHtml = tb.innerHTML;
+              if (!hide) { tb.innerHTML = tb.dataset.fullHtml; return; }
+              var earns = [], deds = [];
+              Array.from(tb.querySelectorAll('tr')).forEach(function(tr) {
+                var c = tr.cells;
+                if (c.length < 5) return;
+                var eAmt = parseFloat((c[2].textContent || '').replace(/,/g, '')) || 0;
+                if ((c[0].textContent || '').trim() && Math.abs(eAmt) > 0.0001) {
+                  earns.push([c[0].innerHTML, c[1].innerHTML, c[2].innerHTML]);
+                }
+                var dAmt = parseFloat((c[4].textContent || '').replace(/,/g, '')) || 0;
+                if ((c[3].textContent || '').trim() && Math.abs(dAmt) > 0.0001) {
+                  deds.push([c[3].innerHTML, c[4].innerHTML]);
+                }
+              });
+              var n = Math.max(earns.length, deds.length, 1);
+              var out = '';
+              for (var i = 0; i < n; i++) {
+                var er = earns[i], dr = deds[i];
+                out += '<tr><td>' + (er ? er[0] : '') + '</td><td class="c">' + (er ? er[1] : '') + '</td><td class="r">' + (er ? er[2] : '') + '</td><td>' + (dr ? dr[0] : '') + '</td><td class="r">' + (dr ? dr[1] : '') + '</td></tr>';
+              }
+              tb.innerHTML = out;
+            });
+          }
+        <\/script>`}
       </body></html>`;
     }
 
@@ -3812,6 +4049,7 @@
         $('newHolidayName').value = '';
         populateHolidayYears();
         renderHolidays();
+        invalidateTabCache();
         toast('เพิ่มวันหยุดเรียบร้อย' + (res.recomputed ? ' และอัปเดตตารางเวลาของเดือนนั้นแล้ว' : ''), 'success');
         if (d.slice(0, 7) === $('monthPicker').value) loadInit();
       } catch (err) { toast(err.message, 'error'); }
@@ -3850,6 +4088,7 @@
           HOLIDAYS_CACHE = res.holidays || [];
           populateHolidayYears();
           renderHolidays();
+          invalidateTabCache();
           toast('แก้ไขวันหยุดเรียบร้อย' + (res.recomputed ? ' และอัปเดตตารางเวลาของเดือนนั้นแล้ว' : ''), 'success');
           const curYm = $('monthPicker').value;
           if (oldDate.slice(0, 7) === curYm || newDate.slice(0, 7) === curYm) loadInit();
@@ -3870,6 +4109,7 @@
         HOLIDAYS_CACHE = res.holidays || [];
         populateHolidayYears();
         renderHolidays();
+        invalidateTabCache();
         toast('ลบวันหยุดเรียบร้อย' + (res.recomputed ? ' และอัปเดตตารางเวลาของเดือนนั้นแล้ว' : ''), 'success');
         if (holidayDate.slice(0, 7) === $('monthPicker').value) loadInit();
       } catch (err) { toast(err.message, 'error'); }
@@ -3879,7 +4119,11 @@
     let BONUS_DATA = { frameFindings: [], siteMeasures: [], frameSummary: [], measureSummary: [] };
     let SM_SELECTED = []; // [{ employee_id, label, amount }]
 
-    function switchPayrollSub(sub) {
+    async function switchPayrollSub(sub) {
+      if (sub !== 'summary' && PAYROLL_DIRTY) {
+        const ok = await confirmDiscardUnsaved();
+        if (!ok) return;
+      }
       document.querySelectorAll('.subtab-btn[data-psub]').forEach(b => b.classList.toggle('active', b.dataset.psub === sub));
       ['summary', 'frame', 'measure', 'commission', 'pvd', 'ytd'].forEach(s => $('psub-' + s).classList.toggle('hidden', s !== sub));
       if (sub === 'summary') loadPayroll();
@@ -4033,10 +4277,30 @@
       if (el) el.innerHTML = `รวมส่วนแบ่ง: <b>${fmtBaht(sum)}</b> บ.`;
     }
 
-    async function loadBonuses() {
+    async function loadBonuses(forceReload) {
       populateBonusEmpControls();
+      const ym = $('monthPicker').value;
+      const cached = !forceReload ? getTabCache(ym, 'bonuses') : null;
+      if (cached) {
+        BONUS_DATA = cached.data;
+        renderSmEmpPicker();
+        renderBonuses();
+        if (isCacheStale(cached)) {
+          callSilent('adminGetMonthBonuses', ym).then(res => {
+            if (!res) return;
+            setTabCache(ym, 'bonuses', res);
+            if ($('monthPicker').value === ym && STATE.currentTab === 'payroll') {
+              BONUS_DATA = res;
+              renderSmEmpPicker();
+              renderBonuses();
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
       try {
-        BONUS_DATA = await call('adminGetMonthBonuses', $('monthPicker').value) || BONUS_DATA;
+        BONUS_DATA = await call('adminGetMonthBonuses', ym) || BONUS_DATA;
+        setTabCache(ym, 'bonuses', BONUS_DATA);
         renderSmEmpPicker();
         renderBonuses();
       } catch (err) { toast(err.message, 'error'); }
@@ -4110,6 +4374,8 @@
           sales_amount: Number(sales) || 0, amount: amt !== '' ? Number(amt) : ''
         });
         BONUS_DATA = res.data || BONUS_DATA;
+        setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
+        invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
         $('ffBill').value = ''; $('ffCustomer').value = ''; $('ffSales').value = ''; $('ffAmount').value = '';
         renderBonuses();
         toast('บันทึกค่าหาโครงเรียบร้อย' + (res.synced ? ' และอัปเดตเข้าชีต Calculation แล้ว' : ''), 'success');
@@ -4151,6 +4417,8 @@
         try {
           const res = await call('adminUpdateFrameFinding', recordId, payload);
           BONUS_DATA = res.data || BONUS_DATA;
+          setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
+          invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
           renderBonuses();
           toast('แก้ไขค่าหาโครงเรียบร้อย' + (res.synced ? ' และอัปเดตเข้า Calculation แล้ว' : ''), 'success');
         } catch (err) { toast(err.message, 'error'); }
@@ -4163,6 +4431,8 @@
       try {
         const res = await call('adminDeleteFrameFinding', recordId);
         BONUS_DATA = res.data || BONUS_DATA;
+        setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
+        invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
         renderBonuses();
         toast('ลบรายการค่าหาโครงเรียบร้อย' + (res.synced ? ' และอัปเดตเข้า Calculation แล้ว' : ''), 'success');
       } catch (err) { toast(err.message, 'error'); }
@@ -4182,6 +4452,8 @@
           participants: SM_SELECTED.map(p => ({ employee_id: p.employee_id, amount: Number(p.amount) || 0 }))
         });
         BONUS_DATA = res.data || BONUS_DATA;
+        setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
+        invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
         $('smBill').value = ''; $('smCustomer').value = ''; $('smSales').value = ''; $('smTotal').value = '';
         SM_SELECTED = [];
         renderSmEmpPicker();
@@ -4236,6 +4508,8 @@
         try {
           const res = await call('adminUpdateSiteMeasure', recordId, payload);
           BONUS_DATA = res.data || BONUS_DATA;
+          setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
+          invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
           renderBonuses();
           toast('แก้ไขค่าวัดหน้างานเรียบร้อย' + (res.synced ? ' และอัปเดตเข้า Calculation แล้ว' : ''), 'success');
         } catch (err) { toast(err.message, 'error'); }
@@ -4298,6 +4572,8 @@
       try {
         const res = await call('adminDeleteSiteMeasure', recordId);
         BONUS_DATA = res.data || BONUS_DATA;
+        setTabCache($('monthPicker').value, 'bonuses', BONUS_DATA);
+        invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
         renderBonuses();
         toast('ลบรายการค่าวัดหน้างานเรียบร้อย' + (res.synced ? ' และอัปเดตเข้า Calculation แล้ว' : ''), 'success');
       } catch (err) { toast(err.message, 'error'); }
@@ -4307,24 +4583,44 @@
     let COMM_MEMBERS = [];
     let COMM_META = null;
 
-    async function loadCommission() {
+    function applyCommissionData(res) {
+      COMM_META = res;
+      COMM_MEMBERS = (res.employees || []).map(e => Object.assign({}, e));
+      const sv = res.saved;
+      $('cmGross').value = sv ? sv.gross_sales : 0;
+      $('cmPrevYear').value = sv ? sv.prev_year_sales : (res.prevYearAutoSales || 0);
+      $('cmCapital').value = sv ? sv.capital : 100000;
+      $('cmSupercoil').value = sv ? sv.supercoil : 18000;
+      $('cmCredit').value = sv ? sv.credit_note : 0;
+      $('cmIncident').value = sv ? sv.incident_case : 0;
+      $('cmPv').value = sv ? sv.pv_project_sales : 0;
+      $('cmExtraProd').value = sv ? sv.extra_prod_sales : 0;
+      $('cmSalesKpi').value = sv ? sv.sales_kpi_deduct : 0;
+      $('cmProdKpi').value = sv ? sv.prod_kpi_deduct : 0;
+      $('commSavedTag').textContent = sv && sv.updated_at ? `บันทึกล่าสุด ${sv.updated_at}` : 'ยังไม่เคยบันทึกเดือนนี้';
+      recalcCommissionLive();
+    }
+
+    async function loadCommission(forceReload) {
+      const ym = $('monthPicker').value;
+      const cached = !forceReload ? getTabCache(ym, 'commission') : null;
+      if (cached) {
+        applyCommissionData(cached.data);
+        if (isCacheStale(cached)) {
+          callSilent('adminGetMonthCommission', ym).then(res => {
+            if (!res) return;
+            setTabCache(ym, 'commission', res);
+            if ($('monthPicker').value === ym && STATE.currentTab === 'payroll' && !$('psub-commission').classList.contains('hidden')) {
+              applyCommissionData(res);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
       try {
-        const res = await call('adminGetMonthCommission', $('monthPicker').value);
-        COMM_META = res;
-        COMM_MEMBERS = (res.employees || []).map(e => Object.assign({}, e));
-        const sv = res.saved;
-        $('cmGross').value = sv ? sv.gross_sales : 0;
-        $('cmPrevYear').value = sv ? sv.prev_year_sales : (res.prevYearAutoSales || 0);
-        $('cmCapital').value = sv ? sv.capital : 100000;
-        $('cmSupercoil').value = sv ? sv.supercoil : 18000;
-        $('cmCredit').value = sv ? sv.credit_note : 0;
-        $('cmIncident').value = sv ? sv.incident_case : 0;
-        $('cmPv').value = sv ? sv.pv_project_sales : 0;
-        $('cmExtraProd').value = sv ? sv.extra_prod_sales : 0;
-        $('cmSalesKpi').value = sv ? sv.sales_kpi_deduct : 0;
-        $('cmProdKpi').value = sv ? sv.prod_kpi_deduct : 0;
-        $('commSavedTag').textContent = sv && sv.updated_at ? `บันทึกล่าสุด ${sv.updated_at}` : 'ยังไม่เคยบันทึกเดือนนี้';
-        recalcCommissionLive();
+        const res = await call('adminGetMonthCommission', ym);
+        setTabCache(ym, 'commission', res);
+        applyCommissionData(res);
       } catch (err) { toast(err.message, 'error'); }
     }
 
@@ -4510,6 +4806,8 @@
         });
         toast('บันทึกค่าคอมมิชชั่นเรียบร้อย' + (res.synced ? ' และอัปเดตเข้าชีต Calculation แล้ว' : ''), 'success');
         if (res.data) {
+          setTabCache($('monthPicker').value, 'commission', res.data);
+          invalidateTabCache($('monthPicker').value, ['payroll', 'accounting']);
           COMM_META = res.data;
           COMM_MEMBERS = (res.data.employees || []).map(e => Object.assign({}, e));
           if (res.data.saved && res.data.saved.updated_at) $('commSavedTag').textContent = `บันทึกล่าสุด ${res.data.saved.updated_at}`;
@@ -4579,9 +4877,12 @@
       try {
         const ym = $('monthPicker').value;
         if (forceReload || !PAYROLL_CACHE.employees || !PAYROLL_CACHE.employees.length || PAYROLL_CACHE._ym !== ym) {
-          const res = await call('adminGetPayrollData', ym);
+          const res = await call('adminGetPayrollData', ym, !!LOGO_DATA_URL);
+          if (res && res.logoDataUrl) LOGO_DATA_URL = res.logoDataUrl;
+          else if (res && !res.logoDataUrl && LOGO_DATA_URL) res.logoDataUrl = LOGO_DATA_URL;
           PAYROLL_CACHE = res;
           PAYROLL_CACHE._ym = ym;
+          setTabCache(ym, 'payroll', res);
         }
         PVD_ROWS = (PAYROLL_CACHE.employees || []).map(e => {
           const info = calcPvdEligibility(e.hire_date_iso, e.pvd_join_date, ym);
@@ -4722,7 +5023,13 @@
       }
       try {
         const res = await call('adminSavePvdRates', PVD_ROWS.map(r => ({ rowIndex: r.rowIndex, pvd_pct: r.eligible ? r.pvd_pct : 0 })));
-        if (res.payroll) PAYROLL_CACHE = res.payroll;
+        if (res.payroll) {
+          if (res.payroll.logoDataUrl) LOGO_DATA_URL = res.payroll.logoDataUrl;
+          else if (LOGO_DATA_URL) res.payroll.logoDataUrl = LOGO_DATA_URL;
+          PAYROLL_CACHE = res.payroll;
+          setTabCache($('monthPicker').value, 'payroll', res.payroll);
+        }
+        invalidateTabCache($('monthPicker').value, ['accounting']);
         toast(res.updatedCount ? `บันทึกอัตรา PVD (${res.updatedCount} คน) ลง Calculation เรียบร้อย` : 'ไม่มีอัตรา PVD ที่เปลี่ยนแปลงครับ', 'success');
         loadPvdTab(false);
       } catch (err) { toast(err.message, 'error'); }
@@ -5484,7 +5791,11 @@
     let EMP_DIR_SEARCH = '';
     let EMP_DIR_STATUS = 'ACTIVE';
 
-    function switchSettingsSub(sub) {
+    async function switchSettingsSub(sub) {
+      if (sub !== 'employees' && EMP_DIRTY) {
+        const ok = await confirmDiscardUnsaved();
+        if (!ok) return;
+      }
       document.querySelectorAll('.subtab-btn[data-ssub]').forEach(b => b.classList.toggle('active', b.dataset.ssub === sub));
       ['employees', 'holidays'].forEach(s => $('ssub-' + s).classList.toggle('hidden', s !== sub));
       if (sub === 'employees') loadEmpDirectory();
@@ -5562,14 +5873,23 @@
       }).join('');
     }
 
-    function selectEmpDir(empId) {
+    async function selectEmpDir(empId) {
+      if (!EMP_DIR_NEW_MODE && String(empId) === String(EMP_DIR_SELECTED_ID)) return;
+      if (EMP_DIRTY) {
+        const ok = await confirmDiscardUnsaved();
+        if (!ok) return;
+      }
       EMP_DIR_NEW_MODE = false;
       EMP_DIR_SELECTED_ID = String(empId);
       renderEmpDirList();
       renderEmpDirDetail();
     }
 
-    function startAddNewEmployee() {
+    async function startAddNewEmployee() {
+      if (EMP_DIRTY) {
+        const ok = await confirmDiscardUnsaved();
+        if (!ok) return;
+      }
       EMP_DIR_NEW_MODE = true;
       renderEmpDirectory();
     }
@@ -5657,6 +5977,9 @@
           <button class="btn btn-primary" onclick="saveEmpInline(false)">💾 บันทึกข้อมูล</button>
           ${isEdit && curIdx >= 0 && curIdx < list.length - 1 ? '<button class="btn btn-success" onclick="saveEmpInline(true)">💾 บันทึก & คนถัดไป ›</button>' : ''}
         </div>`;
+      EMP_DIRTY = false;
+      pane.oninput = () => { EMP_DIRTY = true; };
+      pane.onchange = () => { EMP_DIRTY = true; };
     }
 
     function calcClientAutoVac(hireDateStr) {
@@ -5740,6 +6063,8 @@
         });
         EMP_DIR_CACHE = res.employees || [];
         EMP_DIR_NEW_MODE = false;
+        EMP_DIRTY = false;
+        invalidateTabCache();
         if (nextId) EMP_DIR_SELECTED_ID = nextId;
         else if (!isEdit && EMP_DIR_CACHE.length) EMP_DIR_SELECTED_ID = String(EMP_DIR_CACHE[EMP_DIR_CACHE.length - 1].employee_id);
         renderEmpDirectory();
@@ -5765,24 +6090,43 @@
       return String(Math.round(n));
     }
 
-    async function loadAccountingSummary() {
+    function applyAccountingSummary(res) {
+      ACC_DATA = res;
+      if (!res.ok) {
+        $('accStats').innerHTML = '';
+        $('accChartWrap').innerHTML = '';
+        $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(res.message || 'ไม่พบข้อมูลสรุปบัญชีเงินเดือน')}</div></div>`;
+        return;
+      }
+      if (res.sheetUrl && $('openAccSheetLink')) {
+        const lnk = $('openAccSheetLink');
+        lnk.href = res.sheetUrl;
+        lnk.classList.remove('hidden');
+      }
+      renderAccountingSummary(res);
+    }
+
+    async function loadAccountingSummary(forceReload) {
       const ym = $('monthPicker').value;
+      const cached = !forceReload ? getTabCache(ym, 'accounting') : null;
+      if (cached) {
+        applyAccountingSummary(cached.data);
+        if (isCacheStale(cached)) {
+          callSilent('adminGetAccountingSummary', ym).then(res => {
+            if (!res) return;
+            setTabCache(ym, 'accounting', res);
+            if ($('monthPicker').value === ym && STATE.currentTab === 'accounting') {
+              applyAccountingSummary(res);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
       $('accTableWrap').innerHTML = emptyState('⏳', 'กำลังโหลดตารางสรุปบัญชีเงินเดือน...');
       try {
         const res = await call('adminGetAccountingSummary', ym);
-        ACC_DATA = res;
-        if (!res.ok) {
-          $('accStats').innerHTML = '';
-          $('accChartWrap').innerHTML = '';
-          $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(res.message || 'ไม่พบข้อมูลสรุปบัญชีเงินเดือน')}</div></div>`;
-          return;
-        }
-        if (res.sheetUrl && $('openAccSheetLink')) {
-          const lnk = $('openAccSheetLink');
-          lnk.href = res.sheetUrl;
-          lnk.classList.remove('hidden');
-        }
-        renderAccountingSummary(res);
+        setTabCache(ym, 'accounting', res);
+        applyAccountingSummary(res);
       } catch (err) {
         $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(err.message)}</div></div>`;
       }
@@ -5798,8 +6142,9 @@
       if (!ok) return;
       try {
         const res = await call('adminImportLegacyAccounting', yr);
+        invalidateTabCache();
         toast(`นำเข้าข้อมูลเก่าปี พ.ศ. ${yr + 543} สำเร็จ (${res.importedMonths} เดือน)`, 'success');
-        loadAccountingSummary();
+        loadAccountingSummary(true);
       } catch (err) { toast(err.message, 'error'); }
     }
 
@@ -6014,8 +6359,9 @@
       try {
         const res = await call('adminRebuildAccountingMonths', ymList);
         if (res && res.ok) {
+          invalidateTabCache($('monthPicker').value, ['accounting']);
           toast(`คำนวณและบันทึกสรุปบัญชีใหม่เรียบร้อย (${labels})`, 'success');
-          await loadAccountingSummary();
+          await loadAccountingSummary(true);
         }
       } catch (err) {
         toast(err.message || 'คำนวณใหม่ไม่สำเร็จ', 'error');
